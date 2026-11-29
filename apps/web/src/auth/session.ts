@@ -1,3 +1,4 @@
+/** 查询当前会话的邮箱。用户未登录时返回 `null`，请求或响应无效时抛出错误。 */
 export async function readSessionEmail(
   signal?: AbortSignal,
 ): Promise<string | null> {
@@ -22,6 +23,7 @@ export async function readSessionEmail(
   throw new Error("无法读取登录账号");
 }
 
+/** 提交邮箱和密码，将 HTTP 401 转成表单可处理的凭据错误。 */
 export async function signInWithEmail(email: string, password: string) {
   const response = await fetch("/api/auth/sign-in/email", {
     method: "POST",

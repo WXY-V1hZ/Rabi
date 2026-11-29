@@ -33,6 +33,7 @@ const BetterAuthSecretSchema = Schema.RedactedFromValue(Schema.String).check(
   ),
 );
 
+/** 读取 PostgreSQL 连接地址并遮蔽其中的凭据，默认连接本地开发数据库。 */
 export const DatabaseUrl = Config.schema(
   DatabaseUrlSchema,
   "DATABASE_URL",
@@ -42,6 +43,7 @@ export const DatabaseUrl = Config.schema(
   ),
 );
 
+/** 读取浏览器访问认证服务的公开地址，远程地址使用 HTTPS。 */
 export const PublicUrl = Config.schema(PublicUrlSchema, "BETTER_AUTH_URL").pipe(
   Config.withDefault(new URL("http://127.0.0.1:5173")),
 );
@@ -54,6 +56,7 @@ const LocalBetterAuthSecret = BetterAuthSecret.pipe(
   Config.withDefault(Redacted.make(randomBytes(32).toString("hex"))),
 );
 
+/** 读取认证公开地址和签名密钥，环回地址缺少密钥时使用进程内生成的值。 */
 export const AuthConfig = Effect.gen(function* () {
   const publicUrl = yield* PublicUrl;
   const secret = yield* isLoopback(publicUrl)

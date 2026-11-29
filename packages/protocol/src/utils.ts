@@ -3,6 +3,7 @@ import { Schema } from "effect";
 const camelToSnake = (key: string) =>
   key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
+/** 保留应用内的 camelCase 字段名，在协议编码时转换为 snake_case。 */
 export function snakeCaseKeys<const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) {

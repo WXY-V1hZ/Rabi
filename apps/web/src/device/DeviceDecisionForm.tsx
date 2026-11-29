@@ -15,6 +15,7 @@ type Props = {
   onSignedOut: () => void;
 };
 
+/** 提交用户输入的设备授权决定，并在会话失效时通知父页面。 */
 export function DeviceDecisionForm({
   userCode,
   onUserCodeChange,

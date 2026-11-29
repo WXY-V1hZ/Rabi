@@ -59,13 +59,21 @@ const makeExecutorRegistration = Effect.gen(function* () {
       expiresIn: credentialLifetime,
     };
   });
-  return { register };
+  return {
+    /**
+     * 将实例身份绑定到已授权账号，返回 Executor ID、连接令牌与有效期。
+     * 身份已注册时以 `ExecutorIdentityAlreadyRegistered` 失败，数据库写入失败时产生 `ExecutorRegistrationFailed`。
+     */
+    register,
+  };
 });
 
+/** 管理 Executor 注册记录与首次连接凭据签发。 */
 export class ExecutorRegistration extends Context.Service<ExecutorRegistration>()(
   "server/services/ExecutorRegistration",
   { make: makeExecutorRegistration },
 ) {
+  /** 使用 PostgreSQL 连接池装配 Executor 注册服务。 */
   static readonly layer = Layer.effect(this, this.make).pipe(
     Layer.provide(PostgresPool.layer),
   );

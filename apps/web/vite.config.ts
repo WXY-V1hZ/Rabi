@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// https://vite.dev/config/
+/** 启用 React 支持，并将开发环境的 `/api` 请求代理到本地 Server。 */
 export default defineConfig({
   plugins: [react()],
   server: {

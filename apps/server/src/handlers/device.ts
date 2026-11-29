@@ -5,6 +5,7 @@ import { PublicUrl } from "../config.ts";
 import { AuthService } from "../services/AuthService.ts";
 import { OAuthService } from "../services/OAuthService.ts";
 
+/** 校验网页来源与登录身份后，处理设备授权批准和拒绝。 */
 export const DeviceHandlers = HttpApiBuilder.group(
   RabiApi,
   "device",

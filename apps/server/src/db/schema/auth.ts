@@ -1,7 +1,7 @@
-// pnpm dlx auth@1.7.27 generate --config ./db/auth.config.ts --adapter drizzle --dialect postgresql --output ./src/db/schema/auth.ts
 import { relations } from "drizzle-orm";
 import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
 
+/** 保存 Better Auth 用户的基本资料和邮箱验证状态。 */
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -11,10 +11,11 @@ export const user = pgTable("user", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
     .defaultNow()
-    .$onUpdate(() => /* @__PURE__ */ new Date())
+    .$onUpdate(() => new Date())
     .notNull(),
 });
 
+/** 保存用户登录会话、会话令牌及到期时间。 */
 export const session = pgTable(
   "session",
   {
@@ -23,7 +24,7 @@ export const session = pgTable(
     token: text("token").notNull().unique(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
-      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .$onUpdate(() => new Date())
       .notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
@@ -34,6 +35,7 @@ export const session = pgTable(
   (table) => [index("session_userId_idx").on(table.userId)],
 );
 
+/** 保存用户关联的认证账号及其认证材料。 */
 export const account = pgTable(
   "account",
   {
@@ -52,12 +54,13 @@ export const account = pgTable(
     password: text("password"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
-      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [index("account_userId_idx").on(table.userId)],
 );
 
+/** 保存 Better Auth 的临时验证记录及其到期时间。 */
 export const verification = pgTable(
   "verification",
   {
@@ -68,17 +71,19 @@ export const verification = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
-      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
+/** 允许从用户查询其登录会话和认证账号。 */
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
 }));
 
+/** 允许从登录会话查询其所属用户。 */
 export const sessionRelations = relations(session, ({ one }) => ({
   user: one(user, {
     fields: [session.userId],
@@ -86,6 +91,7 @@ export const sessionRelations = relations(session, ({ one }) => ({
   }),
 }));
 
+/** 允许从认证账号查询其所属用户。 */
 export const accountRelations = relations(account, ({ one }) => ({
   user: one(user, {
     fields: [account.userId],

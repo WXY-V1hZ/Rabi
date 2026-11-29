@@ -6,6 +6,7 @@ type SessionState =
   | { status: "loading" | "anonymous" | "unavailable" }
   | { status: "signed-in"; email: string };
 
+/** 查询或建立网页登录会话，再显示设备授权确认表单。 */
 export function DevicePage() {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   const [submitting, setSubmitting] = useState(false);

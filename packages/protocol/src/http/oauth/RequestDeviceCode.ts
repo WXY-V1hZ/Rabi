@@ -22,6 +22,7 @@ const SuccessResponse = snakeCaseKeys({
   interval: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
 
+/** 为 Executor 创建授权申请，返回设备码、用户码和轮询参数。 */
 export const requestDeviceCode = HttpApiEndpoint.post(
   "requestDeviceCode",
   "/oauth/device/code",

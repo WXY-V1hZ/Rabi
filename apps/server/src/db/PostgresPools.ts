@@ -9,9 +9,11 @@ class IdleDatabaseConnectionFailed extends BaseError<"IdleDatabaseConnectionFail
   }
 }
 
+/** 向 Server 数据访问层提供 `pg` 的 {@link Pool}，由应用作用域管理连接池的生命周期。 */
 export class PostgresPool extends Context.Service<PostgresPool, Pool>()(
   "server/db/PostgresPool",
 ) {
+  /** 根据数据库配置创建连接池，在应用作用域关闭时释放连接。 */
   static readonly layer = Layer.effect(
     PostgresPool,
     Effect.gen(function* () {

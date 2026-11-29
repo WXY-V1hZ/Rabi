@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { RabiApi } from "protocol";
 
+/** 提交规范化后的用户码与授权决定，并将响应转换为页面状态。 */
 export function submitDeviceDecision(
   action: "approve" | "deny",
   userCode: string,

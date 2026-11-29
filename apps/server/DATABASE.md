@@ -1,5 +1,13 @@
 # Server 数据库设计
 
+## Better Auth
+
+在 `apps/server` 下生成认证表定义时使用项目的认证配置。
+
+```sh
+pnpm dlx auth@1.7.27 generate --config ./db/auth.config.ts --adapter drizzle --dialect postgresql --output ./src/db/schema/auth.ts
+```
+
 ## `executor`
 
 | 字段                              | 用途                                                                                                            |
