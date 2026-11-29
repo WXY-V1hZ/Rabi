@@ -2,7 +2,8 @@ import { Config, Schema } from "effect";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const ServerUrlSchema = Schema.URL.check(
+/** 校验 Server 地址。仅本机环回地址允许 HTTP。 */
+export const ServerUrlSchema = Schema.URL.check(
   Schema.makeFilter(
     (url: URL) =>
       url.protocol === "https:" ||

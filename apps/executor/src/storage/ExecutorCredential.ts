@@ -1,7 +1,45 @@
-import { Clock, Effect, Redacted } from "effect";
-import { link, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { DateTime, Duration, Effect, Redacted, Schema } from "effect";
+import {
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BaseError } from "protocol/errors";
+import { ServerUrlSchema } from "../config.ts";
+
+const CredentialJson = Schema.fromJsonString(
+  Schema.Struct({
+    serverUrl: Schema.URLFromString.pipe(Schema.decodeTo(ServerUrlSchema)),
+    executorId: Schema.NonEmptyString,
+    accessToken: Schema.RedactedFromValue(Schema.NonEmptyString),
+    expiresAt: Schema.DateTimeUtcFromString,
+  }),
+);
+
+class ExecutorCredentialReadFailed extends BaseError<"ExecutorCredentialReadFailed"> {
+  constructor(cause: unknown) {
+    super("ExecutorCredentialReadFailed", "读取 Executor 连接凭据失败", {
+      cause,
+    });
+  }
+}
+
+class ExecutorCredentialInvalid extends BaseError<"ExecutorCredentialInvalid"> {
+  constructor(cause: unknown) {
+    super("ExecutorCredentialInvalid", "Executor 连接凭据格式无效", { cause });
+  }
+}
+
+class ExecutorCredentialExpired extends BaseError<"ExecutorCredentialExpired"> {
+  constructor() {
+    super("ExecutorCredentialExpired", "Executor 连接凭据已过期");
+  }
+}
 
 class ExecutorCredentialAlreadySaved extends BaseError<"ExecutorCredentialAlreadySaved"> {
   constructor() {
@@ -31,6 +69,39 @@ const hasErrorCode = (cause: unknown, code: string): boolean =>
   "code" in cause &&
   cause.code === code;
 
+const getCredentialPath = (identityPath: string) =>
+  `${identityPath}.credentials.json`;
+
+/**
+ * 读取本地连接凭据并校验格式与有效期。文件缺失时返回 `null`，
+ * 文件损坏、过期或无法读取时以对应的错误失败。令牌以 `Redacted` 返回。
+ */
+export const loadExecutorCredential = Effect.fnUntraced(function* (
+  identityPath: string,
+) {
+  const content = yield* Effect.tryPromise({
+    try: async () => {
+      try {
+        return await readFile(getCredentialPath(identityPath), "utf8");
+      } catch (cause) {
+        if (hasErrorCode(cause, "ENOENT")) return null;
+        throw cause;
+      }
+    },
+    catch: (cause) => new ExecutorCredentialReadFailed(cause),
+  });
+  if (content === null) return null;
+
+  const credential = yield* Schema.decodeEffect(CredentialJson)(content).pipe(
+    Effect.mapError((cause) => new ExecutorCredentialInvalid(cause)),
+  );
+  const now = yield* DateTime.now;
+  if (DateTime.isGreaterThanOrEqualTo(now, credential.expiresAt)) {
+    return yield* new ExecutorCredentialExpired();
+  }
+  return credential;
+});
+
 /**
  * 在当前 `Scope` 内准备一次凭据写入，并在作用域关闭时清理临时文件。
  * 发布凭据时保留目标处的任何已有文件，包括等待授权期间写入的文件。
@@ -39,7 +110,7 @@ export const prepareCredentialWrite = Effect.fnUntraced(function* (
   identityPath: string,
   serverUrl: URL,
 ) {
-  const credentialPath = `${identityPath}.credentials.json`;
+  const credentialPath = getCredentialPath(identityPath);
   const directory = dirname(credentialPath);
 
   const prepare = Effect.gen(function* () {
@@ -71,18 +142,21 @@ export const prepareCredentialWrite = Effect.fnUntraced(function* (
   );
 
   const save = Effect.fnUntraced(function* (credential: IssuedCredential) {
-    const receivedAt = yield* Clock.currentTimeMillis;
+    const receivedAt = yield* DateTime.now;
+    const content = yield* Schema.encodeEffect(CredentialJson)({
+      serverUrl,
+      executorId: credential.executorId,
+      accessToken: credential.accessToken,
+      expiresAt: DateTime.addDuration(
+        receivedAt,
+        Duration.seconds(credential.expiresIn),
+      ),
+    }).pipe(
+      Effect.mapError((cause) => new ExecutorCredentialSaveFailed({ cause })),
+    );
     yield* Effect.tryPromise({
       try: async () => {
         const stagingPath = join(stagingDirectory, "credential.json");
-        const content = JSON.stringify({
-          serverUrl: serverUrl.href,
-          executorId: credential.executorId,
-          accessToken: Redacted.value(credential.accessToken),
-          expiresAt: new Date(
-            receivedAt + credential.expiresIn * 1000,
-          ).toISOString(),
-        });
         await writeFile(stagingPath, content, { mode: 0o600, flush: true });
         await link(stagingPath, credentialPath);
       },

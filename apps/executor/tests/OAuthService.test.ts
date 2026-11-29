@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import {
   Clock,
   ConfigProvider,
+  DateTime,
   Deferred,
   Effect,
   Fiber,
@@ -26,6 +27,7 @@ import { login } from "../src/cli/login.ts";
 import { ServerUrl } from "../src/config.ts";
 import { OAuthService } from "../src/services/OAuthService.ts";
 import { RabiHttpClient } from "../src/services/RabiHttpClient.ts";
+import { loadExecutorCredential } from "../src/storage/ExecutorCredential.ts";
 
 const identitySecret = "A".repeat(43);
 const serverUrl = "https://rabi.example.test";
@@ -68,7 +70,11 @@ const oauthLayerFor = Effect.fnUntraced(function* (
       ),
     ),
   );
-  return { layer, credentialPath: `${identityPath}.credentials.json` };
+  return {
+    layer,
+    identityPath,
+    credentialPath: `${identityPath}.credentials.json`,
+  };
 });
 
 const startAuthorization = (
@@ -124,7 +130,8 @@ const startAuthorization = (
         });
       }),
     );
-    const { layer, credentialPath } = yield* oauthLayerFor(httpClient);
+    const { layer, identityPath, credentialPath } =
+      yield* oauthLayerFor(httpClient);
     const fiber = yield* Effect.gen(function* () {
       const service = yield* OAuthService;
       return yield* service.authorize((prompt) =>
@@ -136,7 +143,7 @@ const startAuthorization = (
     }).pipe(Effect.provide(layer), Effect.forkChild);
     yield* Effect.raceFirst(Deferred.await(shown), Fiber.join(fiber));
 
-    return { fiber, requests, prompts, credentialPath };
+    return { fiber, requests, prompts, identityPath, credentialPath };
   });
 };
 
@@ -145,7 +152,7 @@ it.effect.each([
   { pollingError: "slow_down", retryDelayMs: 6000 },
 ])("$pollingError 后按要求继续轮询", ({ pollingError, retryDelayMs }) =>
   Effect.gen(function* () {
-    const { fiber, requests, prompts, credentialPath } =
+    const { fiber, requests, prompts, identityPath, credentialPath } =
       yield* startAuthorization([
         HttpServerResponse.jsonUnsafe({ error: pollingError }, { status: 400 }),
         HttpServerResponse.jsonUnsafe({
@@ -165,6 +172,7 @@ it.effect.each([
     const executorId = yield* Fiber.join(fiber);
     expect(executorId).toBe("executor-test");
     const receivedAt = yield* Clock.currentTimeMillis;
+    const expiresAt = receivedAt + 3600 * 1000;
     const stored = yield* Effect.promise(() =>
       readFile(credentialPath, "utf8"),
     );
@@ -172,8 +180,16 @@ it.effect.each([
       serverUrl: `${serverUrl}/`,
       executorId,
       accessToken: "test-access-token",
-      expiresAt: new Date(receivedAt + 3600 * 1000).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
     });
+    const loaded = yield* loadExecutorCredential(identityPath);
+    if (loaded === null) {
+      return yield* Effect.die(new Error("设备授权成功后应能读取本地凭据"));
+    }
+    expect(loaded.serverUrl.href).toBe(`${serverUrl}/`);
+    expect(loaded.executorId).toBe(executorId);
+    expect(Redacted.value(loaded.accessToken)).toBe("test-access-token");
+    expect(DateTime.toEpochMillis(loaded.expiresAt)).toBe(expiresAt);
     if (process.platform !== "win32") {
       const file = yield* Effect.promise(() => stat(credentialPath));
       expect(file.mode & 0o777).toBe(0o600);
