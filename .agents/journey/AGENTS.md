@@ -9,4 +9,4 @@
 - 暂缓补充项或替换 `NEXT` 时，在 [BACKLOG.md](BACKLOG.md) 用自然语言记录任务名称、待解决的行为、暂缓原因和恢复条件。恢复已有任务时复用原文档。
 
 - [CURRENT](20261128/003-local-executor-credential.md)
-- NEXT 待用户选定。
+- [NEXT](20261129/004-daemon-credential-check.md)
