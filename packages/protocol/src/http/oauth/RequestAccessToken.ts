@@ -17,8 +17,9 @@ const SuccessResponse = snakeCaseKeys({
   scope: Schema.optionalKey(Schema.String),
 });
 
-export const exchangeDeviceCode = HttpApiEndpoint.post(
-  "exchangeDeviceCode",
+/** 接收设备码并返回授权结果。获批时响应包含 Executor 连接凭据。 */
+export const requestAccessToken = HttpApiEndpoint.post(
+  "requestAccessToken",
   "/oauth/token",
   {
     payload: Request,

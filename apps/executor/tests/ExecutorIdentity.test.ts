@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { loadExecutorIdentity } from "../src/services/ExecutorIdentity.ts";
+import { loadExecutorIdentity } from "../src/storage/ExecutorIdentity.ts";
 
 test("并发首次读取和后续读取共用同一个 Executor 身份密钥", async () => {
   const directory = await mkdtemp(join(tmpdir(), "rabi-identity-"));

@@ -134,7 +134,7 @@ const makeOAuthService = Effect.gen(function* () {
     };
   });
 
-  const exchangeDeviceCode = Effect.fnUntraced(function* (
+  const requestAccessToken = Effect.fnUntraced(function* (
     clientId: string,
     deviceCode: Redacted.Redacted<string>,
   ) {
@@ -163,7 +163,6 @@ const makeOAuthService = Effect.gen(function* () {
       return yield* new InvalidDeviceGrant();
     }
 
-    // 在数据库写入前占用设备码。失败时也保留消费状态，因为写入可能已提交。
     authorizations.set(code, { ...authorization, status: "consumed" });
     const credential = yield* registration.register({
       userId: authorization.userId,
@@ -173,16 +172,26 @@ const makeOAuthService = Effect.gen(function* () {
   });
 
   return {
+    /** 为受支持的客户端创建设备授权申请，返回设备码、用户码、有效期和轮询间隔。 */
     requestDeviceCode,
-    exchangeDeviceCode,
+    /**
+     * 核验设备码与客户端，返回等待状态或签发的 Executor 连接凭据。
+     * 设备码无效、申请过期或用户拒绝时，以对应的授权错误失败。
+     * 注册前消费设备码，注册报错后保留消费状态，因为数据库写入可能已提交。
+     */
+    requestAccessToken,
+    /** 按用户码拒绝申请。申请不存在、已过期或已有决定时失败。 */
     denyDeviceAuthorization,
+    /** 按用户码批准申请并记录当前登录账号的用户 ID，使用与拒绝操作相同的校验。 */
     approveDeviceAuthorization,
   };
 });
 
+/** 管理进程内的设备授权申请、用户决定及令牌领取。 */
 export class OAuthService extends Context.Service<OAuthService>()(
   "server/services/OAuthService",
   { make: makeOAuthService },
 ) {
+  /** 创建进程内授权申请存储，并使用调用方提供的 Executor 注册服务。 */
   static readonly layer = Layer.effect(OAuthService, OAuthService.make);
 }

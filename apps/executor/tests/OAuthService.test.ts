@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import {
+  Clock,
   ConfigProvider,
   Deferred,
   Effect,
@@ -11,9 +12,16 @@ import {
 import { Command } from "effect/cli";
 import { HttpClient, HttpServerResponse } from "effect/http";
 import { TestClock, TestConsole } from "effect/testing";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { login } from "../src/cli/login.ts";
 import { ServerUrl } from "../src/config.ts";
 import { OAuthService } from "../src/services/OAuthService.ts";
@@ -47,7 +55,7 @@ const oauthLayerFor = Effect.fnUntraced(function* (
     writeFile(identityPath, identitySecret, { mode: 0o600 }),
   );
 
-  return OAuthService.layer.pipe(
+  const layer = OAuthService.layer.pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient)),
     Layer.provide(
       ConfigProvider.layer(
@@ -58,6 +66,7 @@ const oauthLayerFor = Effect.fnUntraced(function* (
       ),
     ),
   );
+  return { layer, credentialPath: `${identityPath}.credentials.json` };
 });
 
 const startAuthorization = (
@@ -113,7 +122,7 @@ const startAuthorization = (
         });
       }),
     );
-    const oauthLayer = yield* oauthLayerFor(httpClient);
+    const { layer, credentialPath } = yield* oauthLayerFor(httpClient);
     const fiber = yield* Effect.gen(function* () {
       const service = yield* OAuthService;
       return yield* service.authorize((prompt) =>
@@ -122,10 +131,10 @@ const startAuthorization = (
           yield* Deferred.succeed(shown, undefined);
         }),
       );
-    }).pipe(Effect.provide(oauthLayer), Effect.forkChild);
+    }).pipe(Effect.provide(layer), Effect.forkChild);
     yield* Effect.raceFirst(Deferred.await(shown), Fiber.join(fiber));
 
-    return { fiber, requests, prompts };
+    return { fiber, requests, prompts, credentialPath };
   });
 };
 
@@ -134,15 +143,16 @@ it.effect.each([
   { pollingError: "slow_down", retryDelayMs: 6000 },
 ])("$pollingError 后按要求继续轮询", ({ pollingError, retryDelayMs }) =>
   Effect.gen(function* () {
-    const { fiber, requests, prompts } = yield* startAuthorization([
-      HttpServerResponse.jsonUnsafe({ error: pollingError }, { status: 400 }),
-      HttpServerResponse.jsonUnsafe({
-        access_token: "test-access-token",
-        token_type: "Bearer",
-        expires_in: 3600,
-        executor_id: "executor-test",
-      }),
-    ]);
+    const { fiber, requests, prompts, credentialPath } =
+      yield* startAuthorization([
+        HttpServerResponse.jsonUnsafe({ error: pollingError }, { status: 400 }),
+        HttpServerResponse.jsonUnsafe({
+          access_token: "test-access-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+          executor_id: "executor-test",
+        }),
+      ]);
 
     yield* TestClock.adjust(1000);
     expect(requests).toHaveLength(2);
@@ -152,6 +162,20 @@ it.effect.each([
     expect(requests).toHaveLength(3);
     const executorId = yield* Fiber.join(fiber);
     expect(executorId).toBe("executor-test");
+    const receivedAt = yield* Clock.currentTimeMillis;
+    const stored = yield* Effect.promise(() =>
+      readFile(credentialPath, "utf8"),
+    );
+    expect(JSON.parse(stored)).toEqual({
+      serverUrl: `${serverUrl}/`,
+      executorId,
+      accessToken: "test-access-token",
+      expiresAt: new Date(receivedAt + 3600 * 1000).toISOString(),
+    });
+    if (process.platform !== "win32") {
+      const file = yield* Effect.promise(() => stat(credentialPath));
+      expect(file.mode & 0o777).toBe(0o600);
+    }
     expect(prompts).toEqual([
       {
         verificationUri: "https://rabi.example.test/device",
@@ -163,7 +187,7 @@ it.effect.each([
 
 it.effect("用户拒绝授权后停止轮询", () => {
   return Effect.gen(function* () {
-    const { fiber, requests } = yield* startAuthorization([
+    const { fiber, requests, credentialPath } = yield* startAuthorization([
       HttpServerResponse.jsonUnsafe(
         { error: "access_denied" },
         { status: 400 },
@@ -178,8 +202,58 @@ it.effect("用户拒绝授权后停止轮询", () => {
 
     expect(error._tag).toBe("DeviceAuthorizationDenied");
     expect(requests).toHaveLength(2);
+    yield* Effect.promise(() =>
+      expect(stat(credentialPath)).rejects.toMatchObject({ code: "ENOENT" }),
+    );
   });
 });
+
+it.effect("等待批准期间出现的凭据不会被当前授权覆盖", () =>
+  Effect.gen(function* () {
+    const { fiber, credentialPath } = yield* startAuthorization([
+      HttpServerResponse.jsonUnsafe({
+        access_token: "test-access-token",
+        token_type: "Bearer",
+        expires_in: 3600,
+        executor_id: "executor-test",
+      }),
+    ]);
+    yield* Effect.promise(() =>
+      writeFile(credentialPath, "existing credential", { mode: 0o600 }),
+    );
+
+    yield* TestClock.adjust("1 second");
+    const error = yield* Fiber.join(fiber).pipe(Effect.flip);
+
+    expect(error._tag).toBe("ExecutorCredentialAlreadySaved");
+    expect(yield* Effect.promise(() => readFile(credentialPath, "utf8"))).toBe(
+      "existing credential",
+    );
+  }),
+);
+
+it.effect("中断令牌轮询后清理本次凭据写入的临时目录", () =>
+  Effect.gen(function* () {
+    const { fiber, requests, credentialPath } = yield* startAuthorization([
+      "timeout",
+    ]);
+    const directory = dirname(credentialPath);
+
+    yield* TestClock.adjust("1 second");
+    expect(requests).toEqual(["/oauth/device/code", "/oauth/token"]);
+    const files = yield* Effect.promise(() => readdir(directory));
+    expect(files.sort()).toEqual([
+      expect.stringMatching(/^\.credentials-/),
+      "identity-secret",
+    ]);
+
+    yield* Fiber.interrupt(fiber);
+
+    expect(yield* Effect.promise(() => readdir(directory))).toEqual([
+      "identity-secret",
+    ]);
+  }),
+);
 
 it.effect("单次轮询超时后按加倍的间隔重试", () =>
   Effect.gen(function* () {
@@ -229,6 +303,33 @@ it.effect("轮询被无效授权终止时保留遮蔽的协议错误", () =>
   }),
 );
 
+it.effect("CLI 发现已有本地凭据时停止发起授权", () =>
+  Effect.gen(function* () {
+    const httpClient = HttpClient.make(() =>
+      Effect.die(new Error("已有本地凭据时不应发送授权请求")),
+    );
+    const { layer, credentialPath } = yield* oauthLayerFor(httpClient);
+    const token = "existing-secret-token";
+    yield* Effect.promise(() =>
+      writeFile(credentialPath, token, { mode: 0o600 }),
+    );
+
+    const error = yield* Command.runWith(login, { version: "0.1.0" })([]).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, layer)),
+      Effect.flip,
+    );
+
+    expect(error._tag).toBe("UserError");
+    expect(yield* TestConsole.logLines).toEqual([]);
+    const output = (yield* TestConsole.errorLines).join("\n");
+    expect(output).toContain("此 Executor 实例已有本地连接凭据");
+    expect(output).not.toContain(token);
+    expect(yield* Effect.promise(() => readFile(credentialPath, "utf8"))).toBe(
+      token,
+    );
+  }),
+);
+
 it.effect("发起授权失败时，CLI 只输出面向用户的错误提示", () =>
   Effect.gen(function* () {
     const description = "synthetic upstream request diagnostic";
@@ -243,9 +344,9 @@ it.effect("发起授权失败时，CLI 只输出面向用户的错误提示", ()
         ),
       ),
     );
-    const oauthLayer = yield* oauthLayerFor(httpClient);
+    const { layer } = yield* oauthLayerFor(httpClient);
     const error = yield* Command.runWith(login, { version: "0.1.0" })([]).pipe(
-      Effect.provide(Layer.mergeAll(NodeServices.layer, oauthLayer)),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, layer)),
       Effect.flip,
     );
 

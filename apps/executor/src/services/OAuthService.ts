@@ -12,7 +12,8 @@ import { HttpApiClient } from "effect/http-api";
 import { DeviceCodeGrant, RabiApi } from "protocol";
 import { BaseError } from "protocol/errors";
 import { ExecutorIdentityPath, ServerUrl } from "../config.ts";
-import { loadExecutorIdentity } from "./ExecutorIdentity.ts";
+import { prepareCredentialWrite } from "../storage/ExecutorCredential.ts";
+import { loadExecutorIdentity } from "../storage/ExecutorIdentity.ts";
 
 const clientId = "rabi-cli";
 
@@ -70,7 +71,7 @@ const makeOAuthService = Effect.gen(function* () {
   ) {
     let interval = initialInterval;
     const attempt = api.oauth
-      .exchangeDeviceCode({
+      .requestAccessToken({
         payload: {
           grantType: DeviceCodeGrant,
           deviceCode,
@@ -104,8 +105,7 @@ const makeOAuthService = Effect.gen(function* () {
     }
   });
 
-  /** 展示授权网址和用户码，等待授权并返回 executorId。 */
-  const authorize = Effect.fnUntraced(function* (
+  const requestAndPoll = Effect.fnUntraced(function* (
     showAuthorization: (prompt: AuthorizationPrompt) => Effect.Effect<void>,
   ) {
     const executorIdentitySecret = yield* loadExecutorIdentity(identityPath);
@@ -120,7 +120,7 @@ const makeOAuthService = Effect.gen(function* () {
       verificationUri: authorization.verificationUri.href,
       userCode: authorization.userCode,
     });
-    const token = yield* pollForToken(
+    return yield* pollForToken(
       authorization.deviceCode,
       authorization.interval ?? 5,
     ).pipe(
@@ -129,15 +129,35 @@ const makeOAuthService = Effect.gen(function* () {
         orElse: () => Effect.fail(new DeviceAuthorizationExpired()),
       }),
     );
-    return token.executorId;
   });
 
-  return { authorize };
+  const authorize = Effect.fnUntraced(function* (
+    showAuthorization: (prompt: AuthorizationPrompt) => Effect.Effect<void>,
+  ) {
+    const writer = yield* prepareCredentialWrite(identityPath, serverUrl);
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const credential = yield* restore(requestAndPoll(showAuthorization));
+        yield* writer.save(credential);
+        return credential.executorId;
+      }),
+    );
+  }, Effect.scoped);
+
+  return {
+    /**
+     * 在轮询前将授权网址和用户码交给回调，凭据保存成功后返回 Executor ID。
+     * 已有凭据时在发起授权前失败，授权被拒绝或过期时结束轮询。
+     */
+    authorize,
+  };
 });
 
+/** 为 Executor CLI 装配设备授权流程。 */
 export class OAuthService extends Context.Service<OAuthService>()(
   "executor/services/OAuthService",
   { make: makeOAuthService },
 ) {
+  /** 读取实例配置并从调用方提供的 HTTP 客户端装配设备授权服务。 */
   static readonly layer = Layer.effect(OAuthService, OAuthService.make);
 }

@@ -54,7 +54,7 @@ it.effect("发起授权和轮询时保留 OAuth 的客户端与授权错误码",
     expect(unsupported.status).toBe(400);
     expect(yield* unsupported.json).toEqual({ error: "invalid_client" });
 
-    const invalidGrant = yield* client.oauth.exchangeDeviceCode({
+    const invalidGrant = yield* client.oauth.requestAccessToken({
       payload: {
         clientId: "rabi-cli",
         deviceCode: Redacted.make("unissued-device-code"),
@@ -76,7 +76,7 @@ it.effect("尚未签发凭据时，设备授权服务返回等待状态", () =>
       executorIdentitySecret,
     );
 
-    expect(yield* oauth.exchangeDeviceCode(clientId, deviceCode)).toMatchObject(
+    expect(yield* oauth.requestAccessToken(clientId, deviceCode)).toMatchObject(
       {
         status: "pending",
       },
@@ -92,7 +92,7 @@ it.effect("设备码在声明的有效期结束时过期", () => {
       payload: { clientId, executorIdentitySecret },
     });
 
-    const poll = client.oauth.exchangeDeviceCode({
+    const poll = client.oauth.requestAccessToken({
       payload: {
         clientId,
         deviceCode: authorization.deviceCode,

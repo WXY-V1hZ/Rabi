@@ -59,6 +59,7 @@ async function readOrCreateIdentitySecret(identityPath: string) {
   }
 }
 
+/** 读取或首次创建实例的身份密钥，校验格式后以 `Redacted` 返回。 */
 export const loadExecutorIdentity = (identityPath: string) =>
   Effect.tryPromise({
     try: async () =>

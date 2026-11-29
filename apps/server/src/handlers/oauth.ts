@@ -5,6 +5,7 @@ import { RabiApi } from "protocol";
 import { OAuthService } from "../services/OAuthService.ts";
 import { PublicUrl } from "../config.ts";
 
+/** 将设备授权申请和令牌请求映射到 OAuth 服务及协议响应。 */
 export const OAuthHandlers = HttpApiBuilder.group(
   RabiApi,
   "oauth",
@@ -37,8 +38,8 @@ export const OAuthHandlers = HttpApiBuilder.group(
             ),
           );
         },
-        exchangeDeviceCode: ({ payload: { clientId, deviceCode } }) =>
-          oauth.exchangeDeviceCode(clientId, deviceCode).pipe(
+        requestAccessToken: ({ payload: { clientId, deviceCode } }) =>
+          oauth.requestAccessToken(clientId, deviceCode).pipe(
             Effect.catchTags({
               InvalidDeviceGrant: () => Effect.fail({ error: "invalid_grant" }),
               DeviceAuthorizationExpired: () =>

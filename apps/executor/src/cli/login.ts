@@ -8,8 +8,11 @@ const loginErrorMessages = {
   DeviceAuthorizationDenied: "用户拒绝了设备授权",
   DeviceAuthorizationExpired: "设备授权已过期，请重新运行 rabi login",
   DeviceTokenExchangeFailed: "领取 Executor 凭据失败",
+  ExecutorCredentialAlreadySaved: "此 Executor 实例已有本地连接凭据",
+  ExecutorCredentialSaveFailed: "保存 Executor 连接凭据失败",
 };
 
+/** 实现 `rabi login`，显示授权信息并在本地保存凭据后输出 Executor ID。 */
 export const login = Command.make("login", {}, () => {
   return Effect.gen(function* () {
     const oauthService = yield* OAuthService;
@@ -22,7 +25,11 @@ export const login = Command.make("login", {}, () => {
       )
       .pipe(
         Effect.tapErrorTag(
-          ["DeviceAuthorizationRequestFailed", "DeviceTokenExchangeFailed"],
+          [
+            "DeviceAuthorizationRequestFailed",
+            "DeviceTokenExchangeFailed",
+            "ExecutorCredentialSaveFailed",
+          ],
           (error) =>
             Effect.logDebug({ _tag: error._tag, message: error.message }),
         ),
