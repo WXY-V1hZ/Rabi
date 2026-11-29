@@ -1,13 +1,15 @@
 import { Command } from "effect/cli";
 import { Effect, Layer } from "effect";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { FetchHttpClient } from "effect/http";
 import { login } from "./cli/login.ts";
 import { OAuthService } from "./services/OAuthService.ts";
-import { FetchHttpClient } from "effect/http";
+import { RabiHttpClient } from "./services/RabiHttpClient.ts";
 
-const oauthLayer = OAuthService.layer.pipe(
+const rabiHttpClientLayer = RabiHttpClient.layer.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
+const oauthLayer = OAuthService.layer.pipe(Layer.provide(rabiHttpClientLayer));
 
 const mainLayer = Layer.mergeAll(NodeServices.layer, oauthLayer);
 

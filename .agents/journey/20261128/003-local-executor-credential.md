@@ -18,6 +18,8 @@
 
 2026-11-29 · `rabi login` 在发起设备授权前准备本地写入，领取凭据后以 `0600` 权限原子保存，再输出 Executor ID。令牌请求在共享契约与两端统一命名为 `requestAccessToken`。`pnpm check` 通过，`pnpm --filter executor test` 的 12 项测试通过。
 
+2026-11-29 · CLI 入口统一装配 `RabiHttpClient`，授权请求与本地凭据共用同一个 Server 地址。Executor 12 项测试通过，覆盖请求目标和凭据记录地址。
+
 ## 验收结果
 
 待用户确认。自动测试覆盖凭据内容与权限、拒绝授权、并发写入保护、CLI 对已有凭据的提示，以及中断轮询后的清理。

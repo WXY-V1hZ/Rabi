@@ -7,13 +7,13 @@ import {
   Redacted,
   Result,
 } from "effect";
-import { HttpClient, HttpClientError } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
-import { DeviceCodeGrant, RabiApi } from "protocol";
+import { HttpClientError } from "effect/http";
+import { DeviceCodeGrant } from "protocol";
 import { BaseError } from "protocol/errors";
-import { ExecutorIdentityPath, ServerUrl } from "../config.ts";
+import { ExecutorIdentityPath } from "../config.ts";
 import { prepareCredentialWrite } from "../storage/ExecutorCredential.ts";
 import { loadExecutorIdentity } from "../storage/ExecutorIdentity.ts";
+import { RabiHttpClient } from "./RabiHttpClient.ts";
 
 const clientId = "rabi-cli";
 
@@ -57,13 +57,8 @@ const isPollingTimeout = (error: unknown): boolean => {
 };
 
 const makeOAuthService = Effect.gen(function* () {
-  const serverUrl = yield* ServerUrl;
+  const { api, serverUrl } = yield* RabiHttpClient;
   const identityPath = yield* ExecutorIdentityPath;
-  const client = yield* HttpClient.HttpClient;
-  const api = yield* HttpApiClient.makeWith(RabiApi, {
-    httpClient: client,
-    baseUrl: serverUrl,
-  });
 
   const pollForToken = Effect.fnUntraced(function* (
     deviceCode: Redacted.Redacted<string>,
@@ -158,6 +153,6 @@ export class OAuthService extends Context.Service<OAuthService>()(
   "executor/services/OAuthService",
   { make: makeOAuthService },
 ) {
-  /** 读取实例配置并从调用方提供的 HTTP 客户端装配设备授权服务。 */
+  /** 读取实例身份路径并使用调用方提供的 Rabi HTTP 客户端。 */
   static readonly layer = Layer.effect(OAuthService, OAuthService.make);
 }

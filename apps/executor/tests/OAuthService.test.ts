@@ -25,6 +25,7 @@ import { dirname, join } from "node:path";
 import { login } from "../src/cli/login.ts";
 import { ServerUrl } from "../src/config.ts";
 import { OAuthService } from "../src/services/OAuthService.ts";
+import { RabiHttpClient } from "../src/services/RabiHttpClient.ts";
 
 const identitySecret = "A".repeat(43);
 const serverUrl = "https://rabi.example.test";
@@ -56,6 +57,7 @@ const oauthLayerFor = Effect.fnUntraced(function* (
   );
 
   const layer = OAuthService.layer.pipe(
+    Layer.provide(RabiHttpClient.layer),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient)),
     Layer.provide(
       ConfigProvider.layer(
