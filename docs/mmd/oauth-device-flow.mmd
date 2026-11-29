@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant CLI as Executor CLI
+    participant WEB as 用户的浏览器
+    participant S as Rabi Server
+    participant FS as 本地文件系统
+
+    CLI->>FS: 检查凭据路径，准备临时目录
+    CLI->>FS: 读取或创建实例身份密钥
+    CLI->>S: POST /oauth/device/code<br/>client_id + 实例身份密钥
+    Note right of S: 创建待处理的授权申请
+    S-->>CLI: device_code + user_code<br/>授权网址、有效期和轮询间隔
+    Note over CLI,WEB: 用户从终端获取网址与 user_code
+    loop 浏览器尚未做出决定时
+        CLI->>S: POST /oauth/token<br/>device_code + client_id + grant_type
+        S-->>CLI: authorization_pending
+    end
+    WEB->>S: 登录后提交 user_code<br/>POST /api/device/approve<br/>或 POST /api/device/deny
+    Note over WEB,S: Server 校验来源与登录会话<br/>批准时记录当前账号
+    S-->>WEB: 204 已记录决定
+    CLI->>S: 下一次轮询 POST /oauth/token
+    alt 申请有效且已批准
+        Note right of S: 消费设备码并注册 Executor<br/>数据库保存令牌摘要
+        S-->>CLI: access_token + executor_id + expires_in
+        CLI->>FS: 写入临时 JSON，再用硬链接发布
+        CLI->>FS: 清理临时目录
+        Note over CLI: 输出 executorId
+    else 拒绝或过期
+        S-->>CLI: access_denied 或 expired_token
+        CLI->>FS: 清理临时目录
+    end
