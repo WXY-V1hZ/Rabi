@@ -1,6 +1,6 @@
 # Effect 4 调研与 Rabi 首版架构建议
 
-调研日期为 2026 年 12 月 4 日。以下架构建议供技术栈讨论。
+调研日期为 2026 年 12 月 4 日。上游版本、发行渠道和 API 稳定性以调研时的资料为准。 [Rabi 技术架构与开发环境](../architecture.md)
 
 ## 版本与依赖
 
@@ -12,15 +12,15 @@ Effect 4 核心已发布稳定版。v4 发行说明要求 `effect` 和同一发�
 
 ## PostgreSQL
 
-Drizzle 的原生 Effect PostgreSQL 指南使用 `drizzle-orm@rc`、`drizzle-kit@rc` 和 `@effect/sql-pg`。首版建议使用 Drizzle 稳定渠道和它支持的 `node-postgres` 驱动，在 `server` 的数据库实现中用 `Effect.tryPromise` 把 Promise 失败映射为可识别的错误。保留 Drizzle 的查询和事务能力。数据库表定义与迁移归 `server`，由 Drizzle Kit 生成和应用 SQL 迁移。 [Drizzle 发布记录](https://github.com/drizzle-team/drizzle-orm/releases) · [Effect Postgres 指南](https://orm.drizzle.team/docs/connect-effect-postgres) · [PostgreSQL 驱动](https://orm.drizzle.team/docs/get-started-postgresql) · [Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects) · [Drizzle Kit 迁移](https://orm.drizzle.team/docs/kit-overview)
+调研时，Drizzle 的原生 Effect PostgreSQL 指南使用 `drizzle-orm@rc`、`drizzle-kit@rc` 和 `@effect/sql-pg`。首版建议使用 Drizzle 稳定渠道和它支持的 `node-postgres` 驱动，在 `server` 的数据库实现中用 `Effect.tryPromise` 把 Promise 失败映射为可识别的错误。保留 Drizzle 的查询和事务能力。数据库表定义与迁移归 `server`，由 Drizzle Kit 生成和应用 SQL 迁移。 [Drizzle 发布记录](https://github.com/drizzle-team/drizzle-orm/releases) · [Effect Postgres 指南](https://orm.drizzle.team/docs/connect-effect-postgres) · [PostgreSQL 驱动](https://orm.drizzle.team/docs/get-started-postgresql) · [Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects) · [Drizzle Kit 迁移](https://orm.drizzle.team/docs/kit-overview)
 
 ## 领域模型与通信契约
 
-Effect Schema 能从同一份定义得到 TypeScript 类型和运行时编解码。Rabi 可用它定义浏览器 HTTP 的请求、响应和事件，以及端侧协议的消息。两套契约可以先共处一包，分别提供入口。领域模型、任务推进规则和数据库表定义先归 `server`，在网络接口处映射为公开数据。Effect `HttpApi` 可以从同一份声明生成有类型的客户端，但当前参考文档标为 `unstable`，适合作为单独评估的 HTTP 实现选择。 [Effect Schema](https://effect.website/docs/v4/schema/introduction) · [HttpApiClient](https://effect.website/docs/v4/api/effect/http-api/HttpApiClient)
+Effect Schema 能从同一份定义得到 TypeScript 类型和运行时编解码。Rabi 可用它定义浏览器 HTTP 的请求、响应和事件，以及端侧协议的消息。两套契约可以先共处一包，分别提供入口。领域模型、任务推进规则和数据库表定义先归 `server`，在网络接口处映射为公开数据。Effect `HttpApi` 可以从同一份声明生成有类型的客户端。调研时参考文档将其标为 `unstable`，HTTP 实现留待单独评估。 [Effect Schema](https://effect.website/docs/v4/schema/introduction) · [HttpApiClient](https://effect.website/docs/v4/api/effect/http-api/HttpApiClient)
 
 ## 后台工作与恢复
 
-`Schedule`、`Effect.retry` 和进程里的 fiber 适合运行中调度和处理临时失败。官方文档明确指出，这类调度随 runtime 生命周期结束。Rabi 的任务等待、进度与执行结果需要有跨进程持久记录，随后才能处理服务重启或设备重新上线。Effect Workflow 和 Cluster 提供相应能力，但相关接口当前标为 `unstable`。建议单独评估持久化调度实现，并通过「命令可能已执行，结果却未确认」检验恢复语义。 [Using schedules](https://effect.website/docs/v4/scheduling/using-schedules) · [WorkflowEngine](https://effect.website/docs/v4/api/effect/workflow/WorkflowEngine) · [ClusterSchema](https://effect.website/docs/v4/api/effect/cluster/ClusterSchema)
+`Schedule`、`Effect.retry` 和进程里的 fiber 适合运行中调度和处理临时失败。官方文档明确指出，这类调度随 runtime 生命周期结束。Rabi 的任务等待、进度与执行结果需要有跨进程持久记录，随后才能处理服务重启或设备重新上线。调研时，Effect Workflow 和 Cluster 的相关接口标为 `unstable`。建议单独评估持久化调度实现，并通过「命令可能已执行，结果却未确认」检验恢复语义。 [Using schedules](https://effect.website/docs/v4/scheduling/using-schedules) · [WorkflowEngine](https://effect.website/docs/v4/api/effect/workflow/WorkflowEngine) · [ClusterSchema](https://effect.website/docs/v4/api/effect/cluster/ClusterSchema)
 
 ## 首轮技术栈建议
 
@@ -32,4 +32,4 @@ Effect Schema 能从同一份定义得到 TypeScript 类型和运行时编解码
 
 ## Effect 版本与源码快照
 
-建议以 `4.2.0` 作为初始固定版本。npm 将该版本标为 `latest`，官方源码有对应的 `effect@4.2.0` tag。应用从注册表安装固定版本。将同一个 tag 用 Git subtree 导入 `vendor/effect` 供查阅，放在 Rabi workspace 成员路径之外。建议用 `--squash` 导入，并把依赖与源码快照一起升级。Git 的 subtree 文档说明，`--squash` 会把一次上游导入压缩为一条上游提交。 [Effect npm 版本](https://www.npmjs.com/package/effect?activeTab=versions) · [Effect 4.2.0 源码版本](https://github.com/Effect-TS/effect/releases/tag/effect%404.2.0) · [Git subtree 文档](https://github.com/git/git/blob/master/contrib/subtree/git-subtree.adoc)
+Rabi 采用 `4.2.0` 作为初始固定版本。`server` 从 npm 注册表安装发布包。上游 `effect@4.2.0` tag 已通过 `git subtree --squash` 导入 `vendor/effect`，供本地查阅。以后同步升级依赖版本和源码快照，仓库当前版本以 pnpm catalog 和锁文件为准。 [Rabi 版本配置](../../pnpm-workspace.yaml) · [Effect 4.2.0 源码版本](https://github.com/Effect-TS/effect/releases/tag/effect%404.2.0) · [Git subtree 文档](https://github.com/git/git/blob/master/contrib/subtree/git-subtree.adoc)

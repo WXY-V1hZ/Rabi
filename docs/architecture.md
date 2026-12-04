@@ -1,8 +1,30 @@
 # Rabi 技术栈与项目结构
 
-首版搭建基线已确认，包括仓库布局、技术栈、领域模型归属和运行结构。Harness 使用 `pi-ai` 调用模型，由 Rabi 实现 Agent Loop。Effect 采用固定版本并保留对应的源码快照。运行机制与通信实现见后续研究。
+首版已确定仓库布局、技术栈和模块职责。仓库目前处于开发环境搭建阶段。Harness 将使用 `pi-ai` 调用模型，由 Rabi 实现 Agent Loop。
 
-## 仓库布局
+## 开发环境现状
+
+Rabi 以 Node.js 26 LTS 为目标。根目录通过 `packageManager` 固定 pnpm `12.23.0`，workspace 成员为 `apps/*` 和 `packages/*`，共用根锁文件。各包继承根目录的 TypeScript 基础配置。 [根包配置](../package.json) · [Workspace 配置](../pnpm-workspace.yaml) · [TypeScript 基础配置](../tsconfig.base.json)
+
+- `apps/web` 已接入 React 和 Vite，目前可启动并构建一个最小的 Rabi 页面。 [Web 入口](../apps/web/src/main.tsx)
+- `apps/server` 已安装 Effect 并提供一个 Node.js 验证入口。HTTP 服务、数据库接入和 Harness 待实现。 [Server 入口](../apps/server/src/index.ts)
+- `apps/executor` 和 `packages/contracts` 已有包定义和 TypeScript 配置，源码待添加。
+- 本地 PostgreSQL 18 的镜像、端口和数据卷在 Compose 文件中配置。 [Compose 配置](../compose.yml)
+
+从仓库根目录安装依赖、检查代码和启动 Web。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @rabi/web build
+pnpm exec tsc -p apps/server/tsconfig.json
+pnpm exec oxfmt --check .
+pnpm exec oxlint .
+pnpm --filter @rabi/web dev
+```
+
+Oxfmt 通过 `.oxfmtrc.json` 排除 `vendor/**`。Oxlint 通过根 `.eslintignore` 跳过 `vendor/`，避免加载 Effect 上游仓库的嵌套 lint 配置。 [Oxfmt 配置](../.oxfmtrc.json) · [Oxlint 忽略规则](../.eslintignore)
+
+## 首版仓库布局
 
 ```text
 apps/
@@ -36,7 +58,7 @@ docs/
 
 `web` 使用 HTTP 契约，`executor` 使用端侧协议，`server` 实现两套接口。应用之间通过各自协议通信。`server` 持有任务和设备的领域逻辑及产品状态。Agent Loop 在云端运行。共享包只包含跨进程契约。数据库行和任务内部状态由服务端转换为对外数据。
 
-根目录使用 pnpm workspace，成员为 `apps/*` 和 `packages/*`，Rabi 的 workspace 共用根锁文件。根 `package.json` 通过 `packageManager` 固定 pnpm 版本，各应用用 `workspace:*` 声明对契约包的依赖。Effect 相关依赖用 catalog 固定为同一精确版本，建议初始采用 `4.2.0`。应用从注册表安装，源码快照采用同名上游 tag，随版本一起升级。
+各应用按需用 `workspace:*` 声明对 `@rabi/contracts` 的依赖，`server` 已声明该依赖。根目录的 catalog 将 Effect 固定为 `4.2.0`，`server` 通过 `catalog:` 从 npm 注册表安装发布包。`vendor/effect` 保存通过 `git subtree --squash` 导入的 `effect@4.2.0` 源码快照，位于 Rabi workspace 成员范围之外。升级时同步更新 catalog、根锁文件和源码快照。 [Server 依赖](../apps/server/package.json) · [Effect 版本配置](../pnpm-workspace.yaml)
 
 ## 服务端领域模型
 

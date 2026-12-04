@@ -1,10 +1,10 @@
 # Pi 包与 Rabi Agent Harness
 
-调研以 Pi v1.8.0 和主仓库文档为依据。Rabi 已确定后端与 Harness 的职责和进程内调用方式，采用 `pi-ai` 接入模型，由 Rabi Harness 推进 Agent Loop。
+调研以 Pi v1.8.0 和当时的主仓库文档为依据。Rabi 已确定后端与 Harness 的职责和进程内调用方式，选用 `pi-ai` 接入模型，由 Rabi Harness 推进 Agent Loop。 [Agent Loop 实现决策](../adr/0003-use-pi-ai-for-model-calls.md)
 
-## 现行上游包
+## 调研时的 Agent Core
 
-`@earendil-works/pi-agent-core` 是现行包名。旧的 `@mariozechner/pi-agent-core` 在 npm 标为弃用，指向新包。Pi 1.0 将实验性的 `AgentHarness`、会话存储和持久运行时从 Core 移出。Core 提供 `Agent`、低层 Agent Loop、工具调用和事件。 [npm 弃用说明](https://www.npmjs.com/package/%40mariozechner/pi-agent-core?activeTab=dependencies) · [Pi Agent Core 变更记录](https://github.com/earendil-works/pi/blob/main/packages/agent/CHANGELOG.md#100---2026-10-01) · [Pi v1.8.0](https://github.com/earendil-works/pi/releases/tag/v1.8.0)
+调研时，Agent Core 的包名是 `@earendil-works/pi-agent-core`。旧的 `@mariozechner/pi-agent-core` 在 npm 标为弃用，指向新包。Pi 1.0 将实验性的 `AgentHarness`、会话存储和持久运行时从 Core 移出。Core 提供 `Agent`、低层 Agent Loop、工具调用和事件。 [npm 弃用说明](https://www.npmjs.com/package/%40mariozechner/pi-agent-core?activeTab=dependencies) · [Pi Agent Core 变更记录](https://github.com/earendil-works/pi/blob/main/packages/agent/CHANGELOG.md#100---2026-10-01) · [Pi v1.8.0](https://github.com/earendil-works/pi/releases/tag/v1.8.0)
 
 ## 模型调用与 Agent Loop
 
@@ -16,13 +16,13 @@
 
 Pi 的普通工具执行会等待 `execute()` 返回，再得到工具结果。低层循环的 `finishTurn` 在工具批次处理以后运行，可以结束当前运行。低层 `agentLoopContinue` 对消息末尾有要求，源码注明其用途包括从用户消息或工具结果继续。Rabi 需要明确可恢复的运行位置，保存与原工具调用相配的结果，并由自己的调度唤醒下一次运行。仍在执行中的工具回调需要单独处理。 [Pi v1.8.0 Agent Loop 源码](https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/packages/agent/src/agent-loop.ts)
 
-Rabi 需要分别验证两种情况。设备在命令发出前离线时，已经保存的待执行请求应能等到设备上线。命令发出后断线、结果仍未知时，应先核实执行状态。一次运行结束与一个 Task 完成是两个独立事件。
+命令发出前离线时，Rabi 需要在目标设备上线后接续任务。命令发出后断线、结果仍未知时，Rabi 需要先核实执行状态。一次 Harness 运行结束与任务完成是两个独立事件。 [首版验收场景](../../PRD.md#首版验收)
 
 ## 持久 Harness 路径
 
-上游的 `@earendil-works/pi-durable` 是独立的实验性 Harness，提供持久会话、任务、工具及暂停和接续机制。它基于 `pi-ai` 和 Chord。采用它涉及接入其会话与任务运行模型。采用 `pi-agent-core` 自建 Harness 则由 Rabi 持有运行协议和恢复流程，适合把设备等待与 Task 的调度规则直接接到现有设计。具体恢复方法待验证。 [Pi Durable v1.8.0 文档](https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/packages/durable/README.md) · [Pi Durable 官方介绍](https://github.com/earendil-works/website/blob/main/posts/pi-durable.md)
+在调研版本中，`@earendil-works/pi-durable` 是独立的实验性 Harness，基于 `pi-ai` 和 Chord，提供持久会话、任务、工具及暂停和接续机制。采用它涉及接入其会话与任务运行模型。Rabi 已选择在 `pi-ai` 上自建 Harness，任务调度和设备等待由 Rabi 后端管理。具体恢复方法待验证。 [Pi Durable v1.8.0 文档](https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/packages/durable/README.md) · [后端与 Harness 的职责](../adr/0002-backend-owns-task-resumption.md)
 
-## 主仓库公开包
+## 调研时的主仓库公开包
 
 下表包名均带有 `@earendil-works/` 前缀。
 
