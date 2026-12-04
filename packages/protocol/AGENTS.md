@@ -26,9 +26,14 @@
 - 领取令牌使用 `grant_type=urn:ietf:params:oauth:grant-type:device_code`。`authorization_pending` 表示继续等待，`slow_down` 要求后续轮询间隔增加 5 秒；`access_denied`、`expired_token` 等其他错误终止轮询。
 - 领取到的 access token（及可选 refresh token）由 Rabi 签发，服务于 Executor 接入；临时申请代码、网页登录凭据和 Executor 连接凭据分别建模。账号归属与签发策略见 [Server 设计](../../apps/server/AGENTS.md#账号与设备授权)。
 
+## Executor 连接
+
+- daemon 向 `/api/executor/connect` 发起 WebSocket Upgrade。`x-rabi-executor-id` 携带实例 ID，`Authorization` 携带 Bearer 令牌。Server 在升级前认证，凭据拒绝返回 `401`。凭据不放在 URL 或日志中。
+- 连接心跳由 Server 发送文本 `ping`，daemon 发送携带同一序号的 `pong`。关闭码 `4001` 表示连接已被同一实例的新连接接管，旧 daemon 停止重连。
+
 ## 关联与状态语义
 
 - 工具请求与结果支持按会话、运行和工具调用标识关联，满足多会话复用连接及并发执行的需求。
 - 区分稳定的 Executor 身份、当前连接与工具调用身份；重连和连接接管不改变原调用归属，也不构成重新执行的依据。
 - 恢复交互须能表达已确认的原调用状态及无法确认的情况，避免把断线或未收到结果直接解释为执行失败。
-- 设备授权接口的具体约束、连接认证与状态核对消息尚待设计；按实际功能增量扩展 Schema，不预先固定完整消息集合。
+- 状态核对消息随实际恢复功能增量扩展。

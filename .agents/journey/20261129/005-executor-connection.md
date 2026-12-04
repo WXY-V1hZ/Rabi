@@ -20,7 +20,7 @@
 
 ## 提交记录
 
-暂无。
+- 2026-12-04 · 实现 Executor 的 WebSocket 升级认证、心跳失联检测、退避重连和同身份连接接管。共享协议、Server 和 Executor 的只读类型检查通过，仓库 lint 和格式检查通过。WebSocket 与 PostgreSQL 集成测试已补齐，待运行。
 
 ## 验收结果
 

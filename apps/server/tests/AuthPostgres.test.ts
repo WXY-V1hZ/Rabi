@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { DeviceCodeGrant, RabiApi } from "protocol";
 import { expect, test } from "vitest";
+import { PostgresPool } from "../src/db/PostgresPools.ts";
 import { AuthHandlers } from "../src/handlers/auth.ts";
 import { DeviceHandlers } from "../src/handlers/device.ts";
 import { OAuthHandlers } from "../src/handlers/oauth.ts";
 import { AuthService } from "../src/services/AuthService.ts";
+import { ExecutorConnectionAuth } from "../src/services/ExecutorConnectionAuth.ts";
 import { ExecutorRegistration } from "../src/services/ExecutorRegistration.ts";
 import { OAuthService } from "../src/services/OAuthService.ts";
 
@@ -268,6 +270,47 @@ test.runIf(Boolean(postgresUrl))(
                   .digest("hex"),
               },
             ]);
+
+            await Effect.runPromise(
+              Effect.gen(function* () {
+                const auth = yield* ExecutorConnectionAuth.make;
+                const authenticate = () =>
+                  auth.authenticate(
+                    credential.executor_id,
+                    credential.access_token,
+                  );
+                yield* authenticate();
+
+                const wrongCredentials = [
+                  auth.authenticate(randomUUID(), credential.access_token),
+                  auth.authenticate(
+                    credential.executor_id,
+                    Redacted.make("wrong-token"),
+                  ),
+                ];
+                for (const rejection of wrongCredentials) {
+                  expect((yield* Effect.flip(rejection))._tag).toBe(
+                    "ExecutorConnectionRejected",
+                  );
+                }
+
+                for (const update of [
+                  "access_token_expires_at = now() - interval '1 minute'",
+                  "access_token_expires_at = now() + interval '1 day', access_token_revoked_at = now()",
+                  "access_token_revoked_at = null, unbound_at = now()",
+                ]) {
+                  yield* Effect.promise(() =>
+                    verificationPool.query(
+                      `UPDATE executor SET ${update} WHERE id = $1`,
+                      [credential.executor_id],
+                    ),
+                  );
+                  expect((yield* Effect.flip(authenticate()))._tag).toBe(
+                    "ExecutorConnectionRejected",
+                  );
+                }
+              }).pipe(Effect.provideService(PostgresPool, verificationPool)),
+            );
           } finally {
             await verificationPool.end();
           }

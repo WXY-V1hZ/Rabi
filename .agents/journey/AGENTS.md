@@ -25,5 +25,5 @@
 ## 当前安排
 
 - 当前大任务为[最小 Harness 闭环](specs/minimal-harness.md)。
-- [CURRENT](20261129/004-daemon-credential-check.md)
+- [CURRENT](20261129/005-executor-connection.md)
 - NEXT 待用户选定。

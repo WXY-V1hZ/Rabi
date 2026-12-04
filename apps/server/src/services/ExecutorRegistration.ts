@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Context, DateTime, Duration, Effect, Layer, Redacted } from "effect";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { BaseError } from "protocol/errors";
+import { digestExecutorAccessToken } from "../auth/executorToken.ts";
 import { PostgresPool } from "../db/PostgresPools.ts";
 import { executor } from "../db/schema/executor.ts";
 
@@ -18,9 +19,6 @@ class ExecutorRegistrationFailed extends BaseError<"ExecutorRegistrationFailed">
     super("ExecutorRegistrationFailed", "写入 Executor 注册记录失败", options);
   }
 }
-
-const digest = (secret: string) =>
-  createHash("sha256").update(secret).digest("hex");
 
 const makeExecutorRegistration = Effect.gen(function* () {
   const pool = yield* PostgresPool;
@@ -40,7 +38,9 @@ const makeExecutorRegistration = Effect.gen(function* () {
           .values({
             userId: input.userId,
             executorIdentitySecretDigest: input.identitySecretDigest,
-            accessTokenDigest: digest(Redacted.value(accessToken)),
+            accessTokenDigest: digestExecutorAccessToken(
+              Redacted.value(accessToken),
+            ),
             accessTokenExpiresAt: DateTime.toDateUtc(expiresAt),
           })
           .onConflictDoNothing({
