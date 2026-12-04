@@ -1,0 +1,20 @@
+{
+  "js/ts.preferences.autoImportFileExcludePatterns": ["vendor/**"],
+  "files.watcherExclude": {
+    "vendor/**": true
+  },
+  "search.exclude": {
+    "vendor/**": true
+  },
+  "oxc.configPath": ".oxlintrc.json",
+  "oxc.fmt.configPath": ".oxfmtrc.json",
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "explorer.sortOrder": "type",
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "package.json": "pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.base.json",
+    ".editorconfig": ".eslintignore, .oxfmtrc.json, .oxlintrc.json",
+    "AGENTS.md": "GLOSSARY.md, PRD.md"
+  }
+}
