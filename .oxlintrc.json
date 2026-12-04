@@ -1,14 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["repos/**"],
-  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "plugins": ["typescript", "unicorn", "oxc"],
   "categories": {
     "correctness": "error"
   },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "error"
-  },
+  "rules": {},
   "env": {
     "builtin": true
   }

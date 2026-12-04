@@ -1,0 +1,69 @@
+# Rabi 技术栈与项目结构
+
+首版搭建基线已确认，包括仓库布局、技术栈、领域模型归属和运行结构。Harness 使用 `pi-ai` 调用模型，由 Rabi 实现 Agent Loop。Effect 采用固定版本并保留对应的源码快照。运行机制与通信实现见后续研究。
+
+## 仓库布局
+
+```text
+apps/
+  server/
+    src/
+      task/
+      harness/
+      device/
+      http/
+      db/
+    drizzle/
+  web/
+  executor/
+packages/
+  contracts/
+    src/
+      http/
+      executor/
+vendor/
+  effect/
+docs/
+```
+
+- `apps/server` 使用 Node.js 26 LTS、Effect、Drizzle、`pg` 和 PostgreSQL。`task` 管理任务和聊天，`device` 管理设备接入与执行请求。`http` 提供浏览器接口，`db` 管理数据库连接和表定义，`drizzle` 保存迁移。Agent Harness 位于 `src/harness`。
+- `apps/web` 使用 React 和 Vite，通过浏览器原生 `fetch` 访问服务端，负责聊天、任务进度和设备管理。
+- `apps/executor` 使用 Node.js 26 LTS 和 Effect，管理端侧连接、授权工作区中的命令执行及结果回传。
+- `packages/contracts` 是共享包。用 Effect Schema 定义浏览器 HTTP 数据和端侧协议，分别导出 `@rabi/contracts/http` 和 `@rabi/contracts/executor`。
+- `vendor/effect` 保存与已安装 Effect 版本对应的上游 Git subtree 快照，供本地查阅。
+
+## 依赖关系
+
+`web` 使用 HTTP 契约，`executor` 使用端侧协议，`server` 实现两套接口。应用之间通过各自协议通信。`server` 持有任务和设备的领域逻辑及产品状态。Agent Loop 在云端运行。共享包只包含跨进程契约。数据库行和任务内部状态由服务端转换为对外数据。
+
+根目录使用 pnpm workspace，成员为 `apps/*` 和 `packages/*`，Rabi 的 workspace 共用根锁文件。根 `package.json` 通过 `packageManager` 固定 pnpm 版本，各应用用 `workspace:*` 声明对契约包的依赖。Effect 相关依赖用 catalog 固定为同一精确版本，建议初始采用 `4.2.0`。应用从注册表安装，源码快照采用同名上游 tag，随版本一起升级。
+
+## 服务端领域模型
+
+领域模型按能力放在 `server` 内。例如，`task/domain.ts` 定义任务状态和继续执行的条件，`task/resume-task.ts` 负责读取记录、调用规则、触发后续操作和保存结果。设备与工作区规则放在 `device`。领域规则通过普通 TypeScript 类型和纯函数表达，HTTP、数据库和端侧连接由调用它们的模块管理。
+
+例如，设备重新上线时，领域规则根据该任务最后一次执行的记录，判断下一步是继续执行还是等待核实结果。这个判断可以用任务和执行记录直接测试。
+
+## 云端后端与 Agent Harness
+
+云端包含后端模块和 Agent Harness 模块。后端持有 Task、Chat、设备与工作区权限，并决定何时启动、等待或接续任务。后端把任务进度和执行请求、结果及恢复所需数据保存在 PostgreSQL。
+
+Harness 接收一次运行所需的模型配置、输入和可用工具，通过 `@earendil-works/pi-ai` 调用模型，组织工具请求和结果回填，并输出运行事件与停止原因。后端提供工具调用能力并调度后续运行。Pi 的类型属于 Harness 的实现。见[运行职责决策](adr/0002-backend-owns-task-resumption.md)和[Agent Loop 实现决策](adr/0003-use-pi-ai-for-model-calls.md)。
+
+产品要求覆盖云端进程重启、设备离线后重新上线，以及命令执行结果暂时无法确认的情况。具体运行机制见后续研究。模型接口资料见 [Pi 包与 Agent Harness 调研](research/pi-agent-core.md)。
+
+## Effect 的进程边界
+
+`server` 和 `executor` 分别在进程入口组装 Layer，按各自的生命周期管理连接池、网络连接和子进程。Drizzle 使用稳定渠道，数据库实现通过 `Effect.tryPromise` 处理查询与事务的失败。
+
+## 服务端运行结构
+
+首版把 Agent Harness 放在 `apps/server/src/harness`，由一个 Node.js 进程承载后端和 Harness。HTTP 请求将工作写入 PostgreSQL 后返回。后台推进按应用的生命周期运行，从持久化记录恢复可执行工作，并通过进程内接口调用 Harness。后端提供运行输入和工具调用能力，接收运行事件与停止原因。
+
+这个安排减少首版需要部署和联调的进程。服务重启会同时影响 HTTP 和后台推进，任务通过 PostgreSQL 保留进度。以后需要独立部署或扩容时，HTTP 与后台推进可以在同一 workspace 包里使用两个进程入口。
+
+## 后续研究
+
+将任务上下文的生成与维护、Agent Loop 的恢复位置、工具派发与结果记录，以及设备上线后如何调度，作为一组问题统一研究。以 [PRD](../PRD.md) 中的进程重启、设备离线和执行结果待核实场景检验方案。
+
+浏览器 HTTP 实现和端侧传输方式在对应功能的设计阶段决定。相关依据见 [Effect 与 pnpm 调研笔记](research/effect-practices.md)。

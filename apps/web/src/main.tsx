@@ -1,14 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App.tsx";
 
-const root = document.getElementById("root");
-if (!root) {
-  throw new Error("缺少应用挂载节点 #root");
-}
-
-createRoot(root).render(
+createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <main>
+      <h1>Rabi</h1>
+    </main>
   </StrictMode>,
 );

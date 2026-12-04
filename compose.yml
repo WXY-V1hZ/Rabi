@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:18
+    environment:
+      POSTGRES_DB: rabi
+      POSTGRES_USER: rabi
+      POSTGRES_PASSWORD: rabi_dev
+    ports:
+      - "127.0.0.1:${RABI_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+volumes:
+  postgres-data:

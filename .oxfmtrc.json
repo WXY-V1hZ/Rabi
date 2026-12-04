@@ -1,14 +1,4 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "printWidth": 80,
-  "ignorePatterns": ["repos/**"],
-  "overrides": [
-    {
-      "files": ["**/*.ts", "**/*.tsx"],
-      "options": {
-        "tabWidth": 2,
-        "useTabs": false
-      }
-    }
-  ]
+  "ignorePatterns": []
 }
