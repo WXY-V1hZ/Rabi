@@ -181,6 +181,12 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    effect:
+      specifier: 4.2.0
+      version: 4.2.0
+
 importers:
 
   .:
@@ -195,13 +201,24 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  apps/executor: {}
+  apps/executor:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
 
   apps/server:
     dependencies:
       '@rabi/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
 
   apps/web:
     dependencies:
@@ -228,7 +245,11 @@ importers:
         specifier: ^8.4.0
         version: 8.4.1(@types/node@26.6.11)
 
-  packages/contracts: {}
+  packages/contracts:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
 
 packages:
 
@@ -737,6 +758,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
+
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
     engines: {node: '>=12.0.0'}
@@ -1206,6 +1230,8 @@ snapshots:
   csstype@3.2.4: {}
 
   detect-libc@2.1.2: {}
+
+  effect@4.2.0: {}
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
