@@ -1,6 +1,10 @@
 {
   "name": "rabi",
   "private": true,
+  "scripts": {
+    "cli": "pnpm --filter @rabi/executor cli",
+    "typecheck": "pnpm -r --no-bail run typecheck"
+  },
   "devDependencies": {
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",

@@ -10,6 +10,12 @@ Effect 4 核心已发布稳定版。v4 发行说明要求 `effect` 和同一发�
 
 用 `Context.Service` 表达跨模块使用的 I/O 能力，用 `Layer` 提供实际实现。在 `server` 和 `executor` 的进程入口分别组装公共依赖，并复用同一个 Layer 实例，避免请求或任务各自创建连接池。纯领域规则可以保持为普通 TypeScript 函数。数据库连接池、网络连接和子进程等资源使用适合其生命周期的 `Scope`，由 `NodeRuntime.runMain` 接管进程入口和正常终止时的清理。 [Managing Layers](https://effect.website/docs/v4/requirements-management/layers) · [Layer Memoization](https://effect.website/docs/v4/requirements-management/layer-memoization) · [Scope](https://effect.website/docs/v4/resource-management/scope) · [NodeRuntime](https://effect.website/docs/v4/api/platform-node/NodeRuntime)
 
+## 应用代码与测试
+
+`Effect.gen` 支持用 `yield*` 编排多步操作。命名的 `Effect.fn` 可为 Effect 函数添加追踪信息。预期失败进入类型化错误通道，可以用 `Data.TaggedError` 和 `Effect.catchTag` 区分处理。缺陷与中断由 `Cause` 表达。`Config` 定义配置的读取与校验，测试可换用内存 `ConfigProvider`。 [Using Generators](https://effect.website/docs/v4/getting-started/using-generators) · [Effect API](https://effect.website/docs/v4/api/effect/Effect#fn) · [Two Types of Errors](https://effect.website/docs/v4/error-management/two-error-types) · [Yieldable Errors](https://effect.website/docs/v4/error-management/yieldable-errors) · [Configuration](https://effect.website/docs/v4/configuration)
+
+与仓库 Effect 版本对应的 `@effect/vitest@4.2.0` 将 `vitest >=5.0.0 <6.0.0` 声明为 peer 依赖。`it.effect` 提供独立的测试作用域和 `TestClock`。`it.live` 使用真实环境下的 Effect 默认服务，应用自己的依赖仍由测试显式提供。`TestClock` 可以推进经过 Effect 时钟的等待。Vitest 的 `projects` 支持为 monorepo 内不同测试环境定义配置。 [Vitest 适配器与示例](../../vendor/effect/packages/vitest/README.md) · [固定版本的依赖声明](../../vendor/effect/packages/vitest/package.json) · [TestClock](https://effect.website/docs/v4/testing/testclock) · [Vitest Test Projects](https://vitest.dev/guide/projects)
+
 ## PostgreSQL
 
 调研时，Drizzle 的原生 Effect PostgreSQL 指南使用 `drizzle-orm@rc`、`drizzle-kit@rc` 和 `@effect/sql-pg`。首版建议使用 Drizzle 稳定渠道和它支持的 `node-postgres` 驱动，在 `server` 的数据库实现中用 `Effect.tryPromise` 把 Promise 失败映射为可识别的错误。保留 Drizzle 的查询和事务能力。数据库表定义与迁移归 `server`，由 Drizzle Kit 生成和应用 SQL 迁移。 [Drizzle 发布记录](https://github.com/drizzle-team/drizzle-orm/releases) · [Effect Postgres 指南](https://orm.drizzle.team/docs/connect-effect-postgres) · [PostgreSQL 驱动](https://orm.drizzle.team/docs/get-started-postgresql) · [Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects) · [Drizzle Kit 迁移](https://orm.drizzle.team/docs/kit-overview)
