@@ -4,7 +4,7 @@ Executor 使用 Node.js 和 Effect，运行在用户设备上。CLI 负责接入
 
 ## 开发现状
 
-开发时可从仓库根目录运行 `pnpm cli --help` 查看已注册的 `login`、`status`、`restart` 和 `stop`。`login` 已通过生成的客户端调用 `/pair` 和 `/token`，目前仍用固定设备名和兑换码试跑，并只请求一次兑换。浏览器打开、轮询、凭据持久化、daemon 托管和 WSS 连接待实现。其他命令只打印占位信息。 [CLI 命令树](../apps/executor/src/cli/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
+开发时可从仓库根目录运行 `pnpm cli --help` 查看已注册的 `login`、`status`、`restart` 和 `stop`。`login` 使用本机 hostname 发起配对，打印确认链接，在后台尝试打开默认浏览器，并用服务端返回的 `deviceCode` 轮询兑换。其他命令只打印占位信息。服务端配对端点、Web 确认页、凭据持久化、daemon 启动与托管、WSS 连接都待实现。 [CLI 命令树](../apps/executor/src/cli/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
 
 `ExecutorConfig` 通过 `RABI_SERVER_URL` 读取服务端地址，默认使用 `http://localhost:3000`，并读取本机 hostname。`ApiClient` 根据该地址和共享契约构造 HTTP 客户端。 [Executor 配置](../apps/executor/src/config.ts) · [Executor 客户端](../apps/executor/src/api.ts)
 
@@ -12,9 +12,9 @@ Executor 使用 Node.js 和 Effect，运行在用户设备上。CLI 负责接入
 
 ## 设备接入
 
-1. 用户运行 `rabi login`。CLI 通过 HTTPS 发起短时配对，获得短码和仅供 CLI 使用的兑换秘密。CLI 从全局配置的服务端地址拼出带短码的确认链接，打印链接和短码，并尝试打开浏览器。通过 SSH 操作时，用户可以在另一台机器上打开链接。
+1. 用户运行 `rabi login`。CLI 向配置的服务端发起短时配对，获得短码和仅供 CLI 使用的兑换秘密。CLI 从服务端地址拼出带短码的确认链接，把链接打印到终端，并在后台尝试打开默认浏览器。通过 SSH 操作时，用户可以在另一台机器上打开链接。
 2. Web 要求用户登录并回到确认页，从确认链接读取短码，展示当前账号、设备名和短码。设备名默认可取 hostname，用户可以在批准前修改。服务端用 `deviceId` 标识设备。同一机器上的不同操作系统账号分别接入时，各自拥有一条设备记录。
-3. CLI 用兑换秘密按服务端给定的间隔轮询。首次成功兑换时，server 登记设备并返回 `deviceId` 和 `accessToken`。同一个已批准的配对请求在有效期内重试时返回原结果。过期后 CLI 提示重新运行 `rabi login`。
+3. CLI 用兑换秘密请求兑换。等待批准时，CLI 按服务端给定的间隔继续轮询。首次成功兑换时，server 登记设备并返回 `deviceId` 和 `accessToken`。同一个已批准的配对请求在有效期内重试时返回原结果。达到有效期或收到 `PairingUnavailable` 时，CLI 提示重新运行 `rabi login` 并结束命令。
 4. CLI 保存凭据，请求启动 daemon，随后返回。Web 从设备登记时起展示该设备，初始显示「离线」。启动失败时，CLI 提示设备已添加，可用 `rabi restart` 重试。 [OAuth 设备授权流程](https://www.rfc-editor.org/rfc/rfc8628.html#section-3)
 
 ### 配对 HTTP 契约
@@ -28,7 +28,7 @@ Rabi 的设备配对采用 RFC 8628 的浏览器确认和 CLI 轮询流程，使
 | `POST /api/user/device/preview` | `userCode`                      | `200`，返回待批准配对的 `deviceName`                                                              |
 | `POST /api/user/device/approve` | `userCode`、最终的 `deviceName` | `204`，响应体为空                                                                                 |
 
-CLI 从配置的服务端地址拼出 `/device?userCode=…`。用户登录后，确认页自动预览设备名，并显示当前账号和短码。预览和批准都要求有效的 Web 会话。首次批准记录当前账号和最终设备名，首次兑换时据此登记设备。配对有效期内，同一账号用相同的设备名重发批准仍返回 `204`。CLI 重试已成功的兑换时，获得同一个 `deviceId` 和 `accessToken`。
+CLI 从配置的服务端地址拼出 `/device/auth?userCode=…`。用户登录后，确认页自动预览设备名，并显示当前账号和短码。预览和批准都要求有效的 Web 会话。首次批准记录当前账号和最终设备名，首次兑换时据此登记设备。配对有效期内，同一账号用相同的设备名重发批准仍返回 `204`。CLI 重试已成功的兑换时，获得同一个 `deviceId` 和 `accessToken`。
 
 | 响应                     | 条件                                                                                         | 客户端行为                                                                                      |
 | ------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -37,7 +37,7 @@ CLI 从配置的服务端地址拼出 `/device?userCode=…`。用户登录后�
 | `404 PairingUnavailable` | CLI 兑换码查不到或已过期。Web 短码查不到、已过期，或配对已批准。原样重试批准按上文返回 `204` | CLI 停止轮询并提示重新运行 `rabi login`。Web 提示本次配对已不可用                               |
 | `429 Too Many Requests`  | 请求触发限流，响应头 `Retry-After` 给出等待秒数                                              | CLI 轮询时按 `Retry-After` 和最短轮询间隔中的较长时间等待，仍在有效期内才继续。Web 提示稍后重试 |
 
-`userCode` 由服务端从 26 个大写字母和 10 个数字中随机选取八位。同一时间有效的短码保持唯一，分配碰撞时重新生成。HTTP 请求和确认链接使用 `ABCD1234` 格式，终端和页面显示为 `ABCD-1234`。首次批准时配对须有效且仍待批准。
+`userCode` 由服务端从 26 个大写字母和 10 个数字中随机选取八位。同一时间有效的短码保持唯一，分配碰撞时重新生成。HTTP 请求和确认链接使用 `ABCD1234` 格式，Web 确认页显示为 `ABCD-1234`。首次批准时配对须有效且仍待批准。
 
 `deviceName` 去掉首尾空白后须为 1 至 100 个字符。配对有效期和最短轮询间隔以秒为单位，由服务端下发，默认分别为 600 秒和 5 秒。
 

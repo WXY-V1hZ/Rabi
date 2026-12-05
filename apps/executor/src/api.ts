@@ -4,7 +4,7 @@ import { HttpApiClient } from "effect/http-api";
 import { ExecutorConfig } from "./config.ts";
 import { FetchHttpClient } from "effect/http";
 
-export class ApiClient extends Context.Service<ApiClient>()("rabi/ExecutorApiClient", {
+export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiClient", {
   make: Effect.gen(function* () {
     const { serverUrl } = yield* ExecutorConfig;
     return yield* HttpApiClient.make(ExecutorApi, { baseUrl: serverUrl });

@@ -8,7 +8,7 @@ Rabi 以 Node.js 26 LTS 为目标。根目录通过 `packageManager` 固定 pnpm
 
 - `apps/web` 已接入 React 和 Vite，目前可启动并构建一个最小的 Rabi 页面。 [Web 入口](../apps/web/src/main.tsx)
 - `apps/server` 已安装 Effect 并提供一个 Node.js 验证入口。HTTP 服务、数据库接入和 Harness 待实现。 [Server 入口](../apps/server/src/index.ts)
-- `apps/executor` 已有 Node.js 入口和 Effect CLI 命令树。`login` 已通过生成的客户端调用配对端点，浏览器确认、轮询和凭据持久化待接通。`status`、`restart` 和 `stop` 目前只打印占位信息。 [Executor 入口](../apps/executor/src/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
+- `apps/executor` 已有 Node.js 入口和 Effect CLI 命令树。`login` 会发起配对、打印确认链接、尝试打开默认浏览器，并轮询兑换结果。凭据持久化和 daemon 启动待接通，`status`、`restart` 和 `stop` 目前只打印占位信息。 [Executor 入口](../apps/executor/src/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
 - `packages/contracts` 通过 `@rabi/contracts` 根入口导出 `ExecutorApi`、`UserApi` 以及 Executor 配对的 Schema 和错误类型。Executor 的两个配对端点已有完整声明，Web 的两个设备端点目前只有路由占位。 [契约包配置](../packages/contracts/package.json) · [契约源码入口](../packages/contracts/src/index.ts)
 - 本地 PostgreSQL 18 的镜像、端口和数据卷在 Compose 文件中配置。 [Compose 配置](../compose.yml)
 

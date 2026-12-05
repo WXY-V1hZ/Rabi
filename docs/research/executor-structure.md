@@ -17,6 +17,8 @@ apps/executor/
       login.ts              # HTTPS 配对、保存凭据、请求启动
       status.ts             # 汇总接入、进程和连接状态
       systemd.ts            # systemctl --user 调用
+      services/
+        Browser.ts          # 打开默认浏览器
     daemon/
       run.ts                # 读取凭据、运行连接循环、决定是否重连
       connect.ts            # 一次 WSS 会话、握手和协议错误转换
@@ -34,7 +36,7 @@ apps/executor/
 ## Effect 4 的应用边界
 
 - 仓库固定在 Effect `4.2.0`。这一版通过 `effect/cli` 提供 `Command.withSubcommands`、`Command.run` 和可传入参数数组的 `Command.runWith`。命令树集中在 `cli/index.ts`，`login.ts` 和后续的 `daemon/run.ts` 导出可直接运行和测试的 Effect。`effect/cli` 和 `NodeRuntime` 的参考文档均标为 `unstable`。 [固定版本的 CLI 示例](../../vendor/effect/ai-docs/src/70_cli/10_basics.ts) · [Effect Command](https://effect.website/docs/v4/api/effect/cli/Command) · [NodeRuntime](https://effect.website/docs/v4/api/platform-node/NodeRuntime)
-- `src/index.ts` 提供公共 Node 平台服务和 Executor 配置，并调用 `NodeRuntime.runMain`。子命令可通过 `Command.provide` 装配各自的依赖，例如 daemon 的连接初始化由对应命令触发。需要替换的 I/O 能力可用 `Context.Service` 与 `Layer` 建模，例如凭据存储和连接建立。参数转换等纯逻辑用普通 TypeScript 函数。 [Effect Services](https://effect.website/docs/v4/requirements-management/services) · [Effect Layers](https://effect.website/docs/v4/requirements-management/layers) · [Effect Command](https://effect.website/docs/v4/api/effect/cli/Command)
+- `src/index.ts` 提供公共 Node 平台服务和 Executor 配置，并调用 `NodeRuntime.runMain`。`login` 子命令通过 `Command.provide` 装配 `Browser`，在配对期间用 `Effect.forkChild` 并行尝试打开默认浏览器。需要替换的 I/O 能力可用 `Context.Service` 与 `Layer` 建模，例如凭据存储和连接建立。参数转换等纯逻辑用普通 TypeScript 函数。 [CLI 命令树](../../apps/executor/src/cli/index.ts) · [登录流程](../../apps/executor/src/cli/login.ts) · [Effect Services](https://effect.website/docs/v4/requirements-management/services) · [Effect Layers](https://effect.website/docs/v4/requirements-management/layers)
 - `daemon/run.ts` 用每次连接自己的 `Scope` 管理 WSS。连接结束后释放资源，再按策略退避重试。`daemon/connect.ts` 把握手拒绝与临时网络失败转换成可区分的结果。验证所选 WebSocket 适配器可识别 HTTP `401`。如果 systemd 配置了失败自动重启，为凭据拒绝选择与 `RestartPreventExitStatus=` 匹配的退出状态，使停止重连的行为贯穿到进程托管层。 [Effect Scope](https://effect.website/docs/v4/resource-management/scope) · [Effect Schedules](https://effect.website/docs/v4/scheduling/using-schedules) · [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 
 ## TypeScript 与验证
