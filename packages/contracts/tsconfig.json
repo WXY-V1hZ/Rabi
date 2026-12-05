@@ -3,7 +3,8 @@
   "compilerOptions": {
     "module": "NodeNext",
     "erasableSyntaxOnly": true,
-    "rewriteRelativeImportExtensions": true
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
   },
   "files": [],
   "include": ["src"]

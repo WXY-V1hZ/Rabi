@@ -22,7 +22,7 @@ Effect 4 核心已发布稳定版。v4 发行说明要求 `effect` 和同一发�
 
 ## 领域模型与通信契约
 
-Effect Schema 能从同一份定义得到 TypeScript 类型和运行时编解码。Rabi 可用它定义浏览器 HTTP 的请求、响应和事件，以及端侧协议的消息。两套契约可以先共处一包，分别提供入口。领域模型、任务推进规则和数据库表定义先归 `server`，在网络接口处映射为公开数据。Effect `HttpApi` 可以从同一份声明生成有类型的客户端。调研时参考文档将其标为 `unstable`，HTTP 实现留待单独评估。 [Effect Schema](https://effect.website/docs/v4/schema/introduction) · [HttpApiClient](https://effect.website/docs/v4/api/effect/http-api/HttpApiClient)
+Effect Schema 能从同一份定义得到 TypeScript 类型和运行时编解码。Rabi 可用它定义浏览器 HTTP 的请求、响应和事件，以及端侧协议的消息。两套契约共用 `@rabi/contracts` 根入口。领域模型、任务推进规则和数据库表定义先归 `server`，在网络接口处映射为公开数据。Effect `HttpApi` 可以从同一份声明生成有类型的客户端。调研时参考文档将其标为 `unstable`。目前 Executor 的设备配对已用它声明端点并生成有类型的客户端，服务端 handler 待实现。 [Effect Schema](https://effect.website/docs/v4/schema/introduction) · [HttpApiClient](https://effect.website/docs/v4/api/effect/http-api/HttpApiClient)
 
 ## 后台工作与恢复
 

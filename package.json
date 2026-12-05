@@ -3,7 +3,9 @@
   "private": true,
   "scripts": {
     "cli": "pnpm --filter @rabi/executor cli",
-    "typecheck": "pnpm -r --no-bail run typecheck"
+    "typecheck": "pnpm -r --no-bail run typecheck",
+    "fmt": "pnpm oxfmt",
+    "lint": "pnpm oxlint"
   },
   "devDependencies": {
     "oxfmt": "^0.81.0",

@@ -1,39 +1,25 @@
-import { Console, Context, Effect, Layer } from "effect";
-
-interface Pairing {
-  readonly verificationUrl: string;
-  readonly userCode: string;
-  readonly deviceCode: string;
-  readonly interval: number;
-}
-
-interface Credential {
-  readonly accessToken: string;
-}
+import { Console, Effect, Redacted } from "effect";
+import { ExecutorConfig } from "../config.ts";
+import { ApiClient } from "../api.ts";
 
 export const login = Effect.fn("executor.login")(function* () {
-  const pairing = yield* beginPairing();
+  const config = yield* ExecutorConfig;
+  const api = yield* ApiClient;
+  const pairing = yield* api.auth.pair({
+    payload: {
+      deviceName: "test",
+    },
+  });
 
-  yield* Console.log(`Open ${pairing.verificationUrl}`);
   yield* Console.log(`Enter code ${pairing.userCode}`);
-  yield* openBrowser(pairing.verificationUrl);
+  yield* openBrowser(config.serverUrl.href);
 
-  const credential = yield* pollUntilApproved(pairing);
-  const store = yield* CredentialStore;
-  yield* store.save(credential);
-
-  yield* requestDaemonStart;
-});
-
-const beginPairing = Effect.fnUntraced(function* () {
-  yield* Console.log("beginPairing");
-  const pairing: Pairing = {
-    verificationUrl: "https://example.com/device",
-    userCode: "ABCD-1234",
-    deviceCode: "device-123",
-    interval: 5,
-  };
-  return pairing;
+  const token = yield* api.auth.token({ payload: { deviceCode: Redacted.make("test") } });
+  if (token.status === "ok") {
+    yield* requestDaemonStart;
+  } else {
+    yield* Console.log("test");
+  }
 });
 
 const openBrowser = Effect.fnUntraced(function* (url: string) {
@@ -41,29 +27,6 @@ const openBrowser = Effect.fnUntraced(function* (url: string) {
   yield* Console.log(url);
 });
 
-const pollUntilApproved = Effect.fnUntraced(function* (pairing: Pairing) {
-  yield* Console.log("pollUntilApproved");
-  yield* Console.log(pairing);
-  const credentials: Credential = {
-    accessToken: "access-token-123",
-  };
-  return credentials;
-});
-
 const requestDaemonStart = Effect.gen(function* () {
   yield* Console.log("requestDaemonStart");
 });
-
-export class CredentialStore extends Context.Service<
-  CredentialStore,
-  {
-    save: (credential: Credential) => Effect.Effect<void>;
-  }
->()("executor/CredentialStore") {
-  static readonly layer = Layer.succeed(this, {
-    save: Effect.fnUntraced(function* (credential) {
-      yield* Console.log("saving credential");
-      yield* Console.log(credential);
-    }),
-  });
-}

@@ -2,6 +2,8 @@ packages:
   - "apps/*"
   - "packages/*"
 
+allowBuilds:
+  esbuild: true
 catalog:
   effect: "4.2.0"
   "@effect/platform-node": "4.2.0"

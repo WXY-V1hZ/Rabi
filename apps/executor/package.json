@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@rabi/contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

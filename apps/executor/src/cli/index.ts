@@ -1,12 +1,11 @@
 import { Command } from "effect/cli";
-import { CredentialStore, login as loginHandler } from "./login.ts";
+import { login as loginHandler } from "./login.ts";
 import { status as statusHandler } from "./status.ts";
 import { restart as restartHandler } from "./restart.ts";
 import { stop as stopHandler } from "./stop.ts";
 
 const login = Command.make("login", {}, loginHandler).pipe(
   Command.withDescription("Pair this device with Rabi"),
-  Command.provide(CredentialStore.layer),
 );
 
 const status = Command.make("status", {}, statusHandler).pipe(

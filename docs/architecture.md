@@ -8,8 +8,8 @@ Rabi 以 Node.js 26 LTS 为目标。根目录通过 `packageManager` 固定 pnpm
 
 - `apps/web` 已接入 React 和 Vite，目前可启动并构建一个最小的 Rabi 页面。 [Web 入口](../apps/web/src/main.tsx)
 - `apps/server` 已安装 Effect 并提供一个 Node.js 验证入口。HTTP 服务、数据库接入和 Harness 待实现。 [Server 入口](../apps/server/src/index.ts)
-- `apps/executor` 已有 Node.js 入口和 Effect CLI 命令树。`login` 用固定示例数据演示流程，其余已注册命令只打印占位信息。 [Executor 入口](../apps/executor/src/index.ts) · [CLI 命令树](../apps/executor/src/cli/index.ts)
-- `packages/contracts` 已有包定义和 TypeScript 配置，共享契约待实现。 [契约包配置](../packages/contracts/package.json)
+- `apps/executor` 已有 Node.js 入口和 Effect CLI 命令树。`login` 已通过生成的客户端调用配对端点，浏览器确认、轮询和凭据持久化待接通。`status`、`restart` 和 `stop` 目前只打印占位信息。 [Executor 入口](../apps/executor/src/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
+- `packages/contracts` 通过 `@rabi/contracts` 根入口导出 `ExecutorApi`、`UserApi` 以及 Executor 配对的 Schema 和错误类型。Executor 的两个配对端点已有完整声明，Web 的两个设备端点目前只有路由占位。 [契约包配置](../packages/contracts/package.json) · [契约源码入口](../packages/contracts/src/index.ts)
 - 本地 PostgreSQL 18 的镜像、端口和数据卷在 Compose 文件中配置。 [Compose 配置](../compose.yml)
 
 从仓库根目录安装依赖、检查代码、查看 Executor 命令帮助和启动 Web。
@@ -17,15 +17,14 @@ Rabi 以 Node.js 26 LTS 为目标。根目录通过 `packageManager` 固定 pnpm
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @rabi/web build
-pnpm exec tsc -p apps/server/tsconfig.json
-pnpm exec tsc -p apps/executor/tsconfig.json
-pnpm exec oxfmt --check .
-pnpm exec oxlint .
+pnpm typecheck
+pnpm fmt --check
+pnpm lint
 pnpm cli --help
 pnpm --filter @rabi/web dev
 ```
 
-当前 `pnpm exec tsc -p apps/executor/tsconfig.json` 会在 `effect@4.2.0` 的 `RpcClient.d.ts` 中报 `TS2694`。Executor 从 `@effect/platform-node` 根入口导入时，TypeScript 会沿 Cluster 模块加载 RPC 声明。该声明引用的 `globalThis.Transferable` 在当前 `ES2023` 和 Node 类型配置中缺失。将 `NodeRuntime` 和 `NodeServices` 改为分别从 `@effect/platform-node/NodeRuntime` 和 `@effect/platform-node/NodeServices` 导入，可继续使用现有 TypeScript 配置。已在临时副本中验证普通类型检查通过，CLI 帮助输出一致。 [Executor 入口](../apps/executor/src/index.ts) · [平台包根入口](../vendor/effect/packages/platform/node/src/index.ts) · [RPC 类型来源](../vendor/effect/packages/effect/src/rpc/RpcClient.ts#L937)
+契约包在 `compilerOptions.types` 中启用 Node 类型。Executor 从 `@effect/platform-node/NodeRuntime` 和 `@effect/platform-node/NodeServices` 分别导入运行时和平台服务。 [契约包 TypeScript 配置](../packages/contracts/tsconfig.json) · [Executor 入口](../apps/executor/src/index.ts)
 
 Oxfmt 通过 `.oxfmtrc.json` 排除 `vendor/**`。Oxlint 通过根 `.eslintignore` 跳过 `vendor/`，避免加载 Effect 上游仓库的嵌套 lint 配置。 [Oxfmt 配置](../.oxfmtrc.json) · [Oxlint 忽略规则](../.eslintignore)
 
@@ -46,8 +45,10 @@ apps/
 packages/
   contracts/
     src/
-      http/
+      index.ts
       executor/
+      user/
+      shared/
 vendor/
   effect/
 docs/
@@ -56,14 +57,16 @@ docs/
 - `apps/server` 使用 Node.js 26 LTS、Effect、Drizzle、`pg` 和 PostgreSQL。`task` 管理任务和聊天，`device` 管理设备接入与执行请求。`http` 提供浏览器接口，`db` 管理数据库连接和表定义，`drizzle` 保存迁移。Agent Harness 位于 `src/harness`。
 - `apps/web` 使用 React 和 Vite，通过浏览器原生 `fetch` 访问服务端，负责聊天、任务进度和设备管理。
 - `apps/executor` 使用 Node.js 26 LTS 和 Effect，管理端侧连接、授权工作区中的命令执行及结果回传。
-- `packages/contracts` 是共享包。用 Effect Schema 定义浏览器 HTTP 数据和端侧协议，分别导出 `@rabi/contracts/http` 和 `@rabi/contracts/executor`。
+- `packages/contracts` 是共享包。用 Effect `HttpApi` 和 Schema 定义浏览器与 Executor 的通信契约，通过 `@rabi/contracts` 根入口导出。
 - `vendor/effect` 保存与已安装 Effect 版本对应的上游 Git subtree 快照，供本地查阅。
 
 ## 依赖关系
 
 `web` 使用 HTTP 契约，`executor` 使用端侧协议，`server` 实现两套接口。应用之间通过各自协议通信。`server` 持有任务和设备的领域逻辑及产品状态。Agent Loop 在云端运行。共享包只包含跨进程契约。数据库行和任务内部状态由服务端转换为对外数据。
 
-各应用按需用 `workspace:*` 声明对 `@rabi/contracts` 的依赖，`server` 已声明该依赖。根目录的 catalog 将 `effect` 和 `@effect/platform-node` 固定为 `4.2.0`。`server` 和 `executor` 通过 `catalog:` 引用 `effect`，`executor` 也以同样方式引用 `@effect/platform-node`。`vendor/effect` 保存通过 `git subtree --squash` 导入的 `effect@4.2.0` 源码快照，位于 Rabi workspace 成员范围之外。升级时同步更新 catalog、根锁文件和源码快照。 [Server 依赖](../apps/server/package.json) · [Executor 依赖](../apps/executor/package.json) · [Effect 版本配置](../pnpm-workspace.yaml)
+HTTP 接口按调用方组织。`ExecutorApi` 使用 `/api/executor`，`UserApi` 使用 `/api/user`。用户端在前缀下按业务能力分组，设备接口使用 `/api/user/device`。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
+
+各应用按需用 `workspace:*` 声明对 `@rabi/contracts` 的依赖，`server` 和 `executor` 已声明该依赖。根目录的 catalog 将 `effect` 和 `@effect/platform-node` 固定为 `4.2.0`。`server`、`executor` 和 `contracts` 通过 `catalog:` 引用 `effect`，`executor` 也以同样方式引用 `@effect/platform-node`。`vendor/effect` 保存通过 `git subtree --squash` 导入的 `effect@4.2.0` 源码快照，位于 Rabi workspace 成员范围之外。升级时同步更新 catalog、根锁文件和源码快照。 [Server 依赖](../apps/server/package.json) · [Executor 依赖](../apps/executor/package.json) · [Effect 版本配置](../pnpm-workspace.yaml)
 
 ## 服务端领域模型
 

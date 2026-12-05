@@ -1,11 +1,11 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 import { rabi } from "./cli/index.ts";
+import { ApiClient } from "./api.ts";
+import { ExecutorConfig } from "./config.ts";
 
-rabi.pipe(
-  Command.run({ version: "0.0.0" }),
-  Effect.provide(NodeServices.layer),
-  NodeRuntime.runMain,
-);
+const MainLive = Layer.mergeAll(NodeServices.layer, ApiClient.layer, ExecutorConfig.layer);
+
+rabi.pipe(Command.run({ version: "0.0.0" }), Effect.provide(MainLive), NodeRuntime.runMain);
