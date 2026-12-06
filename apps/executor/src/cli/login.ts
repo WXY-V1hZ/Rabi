@@ -4,7 +4,10 @@ import { ApiClient } from "../api.ts";
 import { Browser } from "./services/Browser.ts";
 import { CredentialStore } from "./services/CredentialStore.ts";
 
-export class PairingExpired extends Schema.TaggedError<PairingExpired>()("PairingExpired", {}) {}
+export class PairingExpired extends Schema.TaggedError<
+  PairingExpired,
+  { readonly brand: unique symbol }
+>()("PairingExpired", {}) {}
 
 export const login = Effect.fn("executor.login")(function* () {
   // TODO: 多用户使用同一个executor以及授权的撤消

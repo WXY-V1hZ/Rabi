@@ -3,7 +3,7 @@ import { ExecutorConfig } from "../../config.ts";
 import { Match } from "effect";
 import { DeviceAccessToken, DeviceId } from "@rabi/contracts";
 
-class Credential extends Schema.Opaque<Credential>()(
+class Credential extends Schema.Opaque<Credential, {}>()(
   Schema.Struct({
     deviceId: DeviceId,
     accessToken: DeviceAccessToken,
@@ -14,14 +14,14 @@ class Credential extends Schema.Opaque<Credential>()(
   static readonly encodeJson = Schema.encodeEffect(this.json);
 }
 
-export class CredentialStoreError extends Schema.TaggedError<CredentialStoreError>()(
-  "CredentialStoreError",
-  {
-    operation: Schema.Literals(["load", "save", "clear"]),
-    path: Schema.String,
-    message: Schema.String,
-  },
-) {}
+export class CredentialStoreError extends Schema.TaggedError<
+  CredentialStoreError,
+  { readonly brand: unique symbol }
+>()("CredentialStoreError", {
+  operation: Schema.Literals(["load", "save", "clear"]),
+  path: Schema.String,
+  message: Schema.String,
+}) {}
 
 export class CredentialStore extends Context.Service<CredentialStore>()(
   "rabi/executor/CredentialStore",
