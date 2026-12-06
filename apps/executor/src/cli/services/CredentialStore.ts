@@ -29,8 +29,8 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
     make: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { configDir, credentialRelativeFilePath } = yield* ExecutorConfig;
-      const credPath = path.join(configDir, credentialRelativeFilePath);
+      const { rabiHomeDir, credentialRelativeFilePath } = yield* ExecutorConfig;
+      const credPath = path.join(rabiHomeDir, credentialRelativeFilePath);
 
       const load = fs.readFileString(credPath).pipe(
         Effect.flatMap(Credential.decodeJson),

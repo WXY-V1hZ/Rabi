@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "cli": "node src/index.ts",
+    "test": "vitest run --silent=passed-only",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -14,6 +15,8 @@
     "open": "^11.0.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@effect/vitest": "catalog:",
+    "@types/node": "^26.6.11",
+    "vitest": "^5.1.2"
   }
 }

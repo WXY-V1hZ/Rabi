@@ -17,12 +17,14 @@ export class ExecutorConfig extends Context.Service<ExecutorConfig>()("rabi/exec
     );
 
     return yield* Config.all({
+      // 固定配置
       hostname: Config.succeed(os.hostname()),
+      authRelativeUrl: Config.succeed("device/auth"),
+      rabiHomeDir: Config.succeed(path.join(configDir, ".rabi")),
+      // 可变配置
       serverUrl: Config.URL("RABI_SERVER_URL").pipe(
         Config.withDefault(new URL("http://localhost:3000")),
       ),
-      authRelativeUrl: Config.succeed("device/auth"),
-      configDir: Config.succeed(configDir),
       credentialRelativeFilePath: Config.schema(
         CredentialRelativeFilePath,
         "RABI_CREDENTIAL_RELATIVE_FILE_PATH",

@@ -3,11 +3,14 @@
   "private": true,
   "scripts": {
     "cli": "pnpm --filter @rabi/executor cli",
+    "test": "pnpm -r --no-bail run test",
     "typecheck": "pnpm -r --no-bail run typecheck",
-    "fmt": "pnpm oxfmt",
-    "lint": "pnpm oxlint"
+    "prepare": "husky",
+    "fmt": "oxfmt",
+    "lint": "oxlint"
   },
   "devDependencies": {
+    "husky": "^9.1.7",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2"
