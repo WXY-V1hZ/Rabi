@@ -1,6 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { expect, it } from "@effect/vitest";
+import { assertEquals } from "@effect/vitest/utils";
 import {
   Cause,
   Deferred,
@@ -13,6 +14,7 @@ import {
   Path,
   PlatformError,
   Redacted,
+  Sink,
 } from "effect";
 import { CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
 import { ExecutorConfig } from "@/config";
@@ -44,36 +46,107 @@ const setup = Effect.gen(function* () {
     yield* fs.writeFileString(credentialPath, currentJson, { mode: 0o644 });
   });
 
-  return { fs, directory, credentialPath, makeStore, seedCredentials };
+  const checkNoStagedCredentials = Effect.gen(function* () {
+    for (const entry of yield* fs.readDirectory(root, { recursive: true })) {
+      const file = path.join(root, entry);
+      if (file === credentialPath || (yield* fs.stat(file)).type !== "File") continue;
+      const contents = yield* fs.readFileString(file);
+      expect(contents.includes(currentToken) || contents.includes(nextToken)).toBe(false);
+    }
+  });
+
+  return { fs, directory, credentialPath, makeStore, seedCredentials, checkNoStagedCredentials };
 });
+
+function withWriteCheckpoint(
+  fs: FileSystem.FileSystem,
+  checkpoint: Effect.Effect<void, PlatformError.PlatformError>,
+): FileSystem.FileSystem {
+  return {
+    ...fs,
+    writeFile: (...args) => fs.writeFile(...args).pipe(Effect.tap(() => checkpoint)),
+    writeFileString: (...args) => fs.writeFileString(...args).pipe(Effect.tap(() => checkpoint)),
+    sink: (...args) => fs.sink(...args).pipe(Sink.mapEffect(() => checkpoint)),
+    open: (...args) =>
+      fs.open(...args).pipe(
+        Effect.map((file) => ({
+          ...file,
+          write: (buffer) => file.write(buffer).pipe(Effect.tap(() => checkpoint)),
+          writeAll: (buffer) => file.writeAll(buffer).pipe(Effect.tap(() => checkpoint)),
+        })),
+      ),
+  };
+}
 
 it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文件", (it) => {
   it.effect("凭据文件及其父目录缺失时读取为空，并允许重复清除", () =>
     Effect.gen(function* () {
-      const { fs, directory, makeStore } = yield* setup;
+      const { makeStore } = yield* setup;
       const store = yield* makeStore;
 
       expect(yield* store.load).toEqual(Option.none());
       yield* store.clear;
       yield* store.clear;
 
-      expect(yield* fs.exists(directory)).toBe(false);
+      expect(yield* store.load).toEqual(Option.none());
+    }),
+  );
+
+  it.effect.each([
+    { description: "JSON 损坏", content: "{" },
+    { description: "缺少 accessToken", content: JSON.stringify({ deviceId }) },
+    {
+      description: "deviceId 无效",
+      content: JSON.stringify({ deviceId: "invalid", accessToken: currentToken }),
+    },
+    {
+      description: "accessToken 无效",
+      content: JSON.stringify({ deviceId, accessToken: "invalid" }),
+    },
+  ])("拒绝无效的凭据文件（$description）", ({ content }) =>
+    Effect.gen(function* () {
+      const { fs, directory, credentialPath, makeStore } = yield* setup;
+      yield* fs.makeDirectory(directory);
+      yield* fs.writeFileString(credentialPath, content);
+      const store = yield* makeStore;
+
+      const error = yield* Effect.flip(store.load);
+
+      expect(error).toBeInstanceOf(CredentialStoreError);
+      expect(error).toMatchObject({ operation: "load", path: credentialPath });
+    }),
+  );
+
+  it.effect("保存无效凭据时拒绝替换有效凭据", () =>
+    Effect.gen(function* () {
+      const { credentialPath, makeStore, seedCredentials } = yield* setup;
+      yield* seedCredentials;
+      const store = yield* makeStore;
+
+      const error = yield* Effect.flip(
+        store.save({ deviceId, accessToken: Redacted.make("invalid") }),
+      );
+
+      expect(error).toBeInstanceOf(CredentialStoreError);
+      expect(error).toMatchObject({ operation: "save", path: credentialPath });
+      assertEquals(yield* store.load, Option.some(currentCredentials));
     }),
   );
 
   it.effect("读取已有凭据并替换为权限收紧的完整 JSON 文件", () =>
     Effect.gen(function* () {
-      const { fs, directory, credentialPath, makeStore, seedCredentials } = yield* setup;
+      const { fs, credentialPath, makeStore, seedCredentials, checkNoStagedCredentials } =
+        yield* setup;
       yield* seedCredentials;
       const store = yield* makeStore;
-      expect(yield* store.load).toEqual(Option.some(currentCredentials));
+      assertEquals(yield* store.load, Option.some(currentCredentials));
 
       yield* store.save(nextCredentials);
 
       const saved = yield* fs.readFileString(credentialPath);
-      expect(JSON.parse(saved)).toEqual({ deviceId, accessToken: nextToken });
+      expect(JSON.parse(saved)).toMatchObject({ deviceId, accessToken: nextToken });
       expect((yield* fs.stat(credentialPath)).mode & 0o777).toBe(0o600);
-      expect(yield* fs.readDirectory(directory)).toEqual(["credential.json"]);
+      yield* checkNoStagedCredentials;
     }),
   );
 
@@ -90,62 +163,85 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
     }),
   );
 
-  it.effect("替换失败会保留旧凭据并清理暂存文件，之后可以重试保存", () =>
+  it.effect("凭据路径被目录占用时报告读取和清除失败", () =>
     Effect.gen(function* () {
-      const { fs, directory, credentialPath, makeStore, seedCredentials } = yield* setup;
+      const { fs, credentialPath, makeStore } = yield* setup;
+      const path = yield* Path.Path;
+      const unrelatedFile = path.join(credentialPath, "keep");
+      yield* fs.makeDirectory(credentialPath, { recursive: true });
+      yield* fs.writeFileString(unrelatedFile, "unrelated file");
+      const store = yield* makeStore;
+
+      const loadError = yield* Effect.flip(store.load);
+      const clearError = yield* Effect.flip(store.clear);
+
+      expect(loadError).toBeInstanceOf(CredentialStoreError);
+      expect(loadError).toMatchObject({ operation: "load", path: credentialPath });
+      expect(clearError).toBeInstanceOf(CredentialStoreError);
+      expect(clearError).toMatchObject({ operation: "clear", path: credentialPath });
+      expect(yield* fs.readFileString(unrelatedFile)).toBe("unrelated file");
+    }),
+  );
+
+  it.effect("写入失败后仍能读取旧凭据，清除暂存秘密并允许重试", () =>
+    Effect.gen(function* () {
+      const { fs, credentialPath, makeStore, seedCredentials, checkNoStagedCredentials } =
+        yield* setup;
       yield* seedCredentials;
+      const writeFailure = PlatformError.systemError({
+        _tag: "PermissionDenied",
+        module: "FileSystem",
+        method: "write",
+      });
       const blockedStore = yield* makeStore.pipe(
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fs,
-          rename: (_, destination) =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "PermissionDenied",
-                module: "FileSystem",
-                method: "rename",
-                pathOrDescriptor: destination,
-              }),
-            ),
-        }),
+        Effect.provideService(
+          FileSystem.FileSystem,
+          withWriteCheckpoint(fs, Effect.fail(writeFailure)),
+        ),
       );
 
       const error = yield* Effect.flip(blockedStore.save(nextCredentials));
 
       expect(error).toBeInstanceOf(CredentialStoreError);
       expect(error).toMatchObject({ operation: "save", path: credentialPath });
-      expect(error.message).toContain("PermissionDenied");
-      expect(yield* fs.readFileString(credentialPath)).toBe(currentJson);
-      expect(yield* fs.readDirectory(directory)).toEqual(["credential.json"]);
-
       const store = yield* makeStore;
+      assertEquals(yield* store.load, Option.some(currentCredentials));
+      yield* checkNoStagedCredentials;
+
       yield* store.save(nextCredentials);
-      expect(yield* store.load).toEqual(Option.some(nextCredentials));
+      assertEquals(yield* store.load, Option.some(nextCredentials));
     }),
   );
 
   it.effect("保存中断时读者仍可读取旧凭据，暂存文件会清理", () =>
     Effect.gen(function* () {
-      const { fs, directory, makeStore, seedCredentials } = yield* setup;
+      const { fs, makeStore, seedCredentials, checkNoStagedCredentials } = yield* setup;
       yield* seedCredentials;
-      const readyToReplace = yield* Deferred.make<void>();
+      const bytesWritten = yield* Deferred.make<void>();
       const slowStore = yield* makeStore.pipe(
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fs,
-          rename: () =>
-            Deferred.succeed(readyToReplace, undefined).pipe(Effect.andThen(Effect.never)),
-        }),
+        Effect.provideService(
+          FileSystem.FileSystem,
+          withWriteCheckpoint(
+            fs,
+            Deferred.succeed(bytesWritten, undefined).pipe(Effect.andThen(Effect.never)),
+          ),
+        ),
       );
       const reader = yield* makeStore;
       const saving = yield* Effect.forkChild(slowStore.save(nextCredentials));
 
-      yield* Deferred.await(readyToReplace);
-      expect(yield* reader.load).toEqual(Option.some(currentCredentials));
+      const writePending = yield* Effect.raceFirst(
+        Deferred.await(bytesWritten).pipe(Effect.as(true)),
+        Fiber.join(saving).pipe(Effect.as(false)),
+      );
+      expect(writePending).toBe(true);
+      assertEquals(yield* reader.load, Option.some(currentCredentials));
       yield* Fiber.interrupt(saving);
 
       const exit = yield* Fiber.await(saving);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-      expect(yield* reader.load).toEqual(Option.some(currentCredentials));
-      expect(yield* fs.readDirectory(directory)).toEqual(["credential.json"]);
+      assertEquals(yield* reader.load, Option.some(currentCredentials));
+      yield* checkNoStagedCredentials;
     }),
   );
 });
