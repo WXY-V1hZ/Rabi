@@ -8,11 +8,18 @@ import { Layer } from "effect";
 import { ApiClient } from "../api.ts";
 import { ExecutorConfig } from "../config.ts";
 import { CredentialStore } from "./services/CredentialStore.ts";
+import { Daemon } from "./services/Daemon.ts";
 
 const login = Command.make("login", {}, loginHandler).pipe(
   Command.withDescription("Pair this device with Rabi"),
   Command.provide(
-    Layer.mergeAll(Browser.layer, ApiClient.layer, ExecutorConfig.layer, CredentialStore.layer),
+    Layer.mergeAll(
+      Browser.layer,
+      ApiClient.layer,
+      ExecutorConfig.layer,
+      CredentialStore.layer,
+      Daemon.layer,
+    ),
   ),
 );
 

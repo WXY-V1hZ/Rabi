@@ -3,6 +3,7 @@ import { ExecutorConfig } from "../config.ts";
 import { ApiClient } from "../api.ts";
 import { Browser } from "./services/Browser.ts";
 import { CredentialStore } from "./services/CredentialStore.ts";
+import { Daemon } from "./services/Daemon.ts";
 
 export class PairingExpired extends Schema.TaggedError<
   PairingExpired,
@@ -68,11 +69,18 @@ export const login = Effect.fn("executor.login")(function* () {
       duration: Duration.seconds(pairing.expiresInSeconds),
       orElse: () => Effect.fail(new PairingExpired()),
     }),
-    Effect.tapErrorTag("PairingExpired", () => Console.log("授权超时，请重试")),
-    Effect.tapErrorTag("PairingUnavailable", () => Console.log("配对已失效，请重试")),
+    Effect.tapErrorTag("PairingExpired", () => Console.log("授权超时，请运行 rabi login 重试")),
+    Effect.tapErrorTag("PairingUnavailable", () =>
+      Console.log("配对已失效，请运行 rabi login 重试"),
+    ),
   );
 
   yield* credentialStore.save(token);
-  // TODO: 拉起 daemon
-  yield* Console.log("requestDaemonStart");
+
+  const daemon = yield* Daemon;
+  yield* daemon.start.pipe(
+    Effect.tapErrorTag("DaemonStartError", () =>
+      Console.error("设备已添加，但服务启动失败。请运行 rabi restart 重试"),
+    ),
+  );
 });

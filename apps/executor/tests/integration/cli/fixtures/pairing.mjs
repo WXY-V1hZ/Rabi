@@ -1,0 +1,31 @@
+import { appendFileSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+
+const { serverUrl, pairing, credentials, requestLog } = JSON.parse(
+  readFileSync(process.env.RABI_TEST_PAIRING_FIXTURE, "utf8"),
+);
+
+// Exercise manual confirmation when the default browser is unavailable.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier !== "open") return nextResolve(specifier, context);
+    const source = 'export default async () => { throw new Error("Browser unavailable"); };';
+    return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+  },
+});
+
+globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  appendFileSync(
+    requestLog,
+    JSON.stringify({ method: request.method, url: request.url, body: await request.json() }) + "\n",
+  );
+  switch (request.url) {
+    case `${serverUrl}/api/executor/pair`:
+      return Response.json(pairing, { status: 201 });
+    case `${serverUrl}/api/executor/token`:
+      return Response.json({ status: "ok", ...credentials });
+    default:
+      throw new Error(`Unexpected request to ${request.url}`);
+  }
+};

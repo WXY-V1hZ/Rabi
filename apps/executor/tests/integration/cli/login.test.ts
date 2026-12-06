@@ -1,72 +1,94 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { fileURLToPath } from "node:url";
 import type { PairResponse, TokenResponse } from "@rabi/contracts";
-import { ConfigProvider, Effect } from "effect";
-import { Command } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
-import { TestConsole } from "effect/testing";
-import { vi } from "vitest";
-import { rabi } from "@/cli/index";
+import { assert, it } from "vitest";
 
-vi.mock("open", () => ({ default: vi.fn(async () => {}) }));
+const cli = fileURLToPath(new URL("../../../src/index.ts", import.meta.url));
+const fixture = fileURLToPath(new URL("./fixtures/pairing.mjs", import.meta.url));
 
-it.effect("rabi login 通过 HTTP 完成设备配对，并在再次执行时复用落盘的设备凭据", () =>
-  Effect.gen(function* () {
-    const home = yield* Effect.acquireRelease(
-      Effect.promise(() => mkdtemp(join(os.tmpdir(), "rabi-login-"))),
-      (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
-    );
-    yield* Effect.acquireRelease(
-      Effect.sync(() => vi.spyOn(os, "homedir").mockReturnValue(home)),
-      (spy) => Effect.sync(() => spy.mockRestore()),
-    );
-
-    const serverUrl = "https://rabi.example.test";
+it("rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登录复用凭据", async () => {
+  const home = await mkdtemp(join(os.tmpdir(), "rabi-login-"));
+  try {
+    const bin = join(home, "bin");
+    const requestLog = join(home, "requests.jsonl");
+    const startLog = join(home, "starts.jsonl");
     const credentialRelativeFilePath = "devices/credential.json";
     const credentialPath = join(home, ".rabi", credentialRelativeFilePath);
+    const serverUrl = "https://rabi.example.test";
     const pairing = {
       userCode: "ABCD1234",
       deviceCode: "a".repeat(64),
       expiresInSeconds: 60,
-      pollIntervalSeconds: 5,
+      pollIntervalSeconds: 1,
     } satisfies typeof PairResponse.Encoded;
     const credentials = {
       deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
       accessToken: "b".repeat(64),
-    };
-    const requests: Array<{ method: string; url: string; body: unknown }> = [];
-    const fetchPairing: typeof fetch = async (input, init) => {
-      const request = new Request(input, init);
-      requests.push({ method: request.method, url: request.url, body: await request.json() });
-
-      switch (request.url) {
-        case `${serverUrl}/api/executor/pair`:
-          return Response.json(pairing, { status: 201 });
-        case `${serverUrl}/api/executor/token`:
-          return Response.json({
-            status: "ok",
-            ...credentials,
-          } satisfies typeof TokenResponse.Encoded);
-        default:
-          return assert.fail(`Unexpected request to ${request.url}`);
-      }
-    };
-    const config = ConfigProvider.fromUnknown({
-      RABI_SERVER_URL: serverUrl,
-      RABI_CREDENTIAL_RELATIVE_FILE_PATH: credentialRelativeFilePath,
-    });
-    const runLogin = Command.runWith(rabi, { version: "0.0.0" })(["login"]).pipe(
-      Effect.provide(NodeServices.layer),
-      Effect.provideService(ConfigProvider.ConfigProvider, config),
-      Effect.provideService(FetchHttpClient.Fetch, fetchPairing),
+    } satisfies Omit<Extract<typeof TokenResponse.Encoded, { status: "ok" }>, "status">;
+    const fixturePath = join(home, "pairing.json");
+    await writeFile(fixturePath, JSON.stringify({ serverUrl, pairing, credentials, requestLog }));
+    await mkdir(bin);
+    await symlink(process.execPath, join(bin, "node"));
+    await writeFile(
+      join(bin, "systemctl"),
+      `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require("node:fs");
+const credentials = JSON.parse(readFileSync(process.env.RABI_TEST_CREDENTIAL_PATH, "utf8"));
+appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
+  args: process.argv.slice(2),
+  credentials,
+}) + "\\n");
+`,
+      { mode: 0o700 },
     );
 
-    yield* runLogin;
+    const login = async () => {
+      const stdoutPath = join(home, "stdout");
+      const stderrPath = join(home, "stderr");
+      await using output = await open(stdoutPath, "w");
+      await using errors = await open(stderrPath, "w");
+      const child = spawn(process.execPath, ["--import", fixture, cli, "login"], {
+        cwd: home,
+        stdio: ["ignore", output.fd, errors.fd],
+        env: {
+          HOME: home,
+          XDG_CONFIG_HOME: join(home, ".config"),
+          DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "session-bus")}`,
+          PATH: bin,
+          RABI_SERVER_URL: serverUrl,
+          RABI_CREDENTIAL_RELATIVE_FILE_PATH: credentialRelativeFilePath,
+          RABI_TEST_PAIRING_FIXTURE: fixturePath,
+          RABI_TEST_CREDENTIAL_PATH: credentialPath,
+          RABI_TEST_START_LOG: startLog,
+        },
+        timeout: 5_000,
+      });
+      const [code, signal] = await once(child, "close");
+      assert.strictEqual(code, 0, signal ?? "登录命令退出失败");
+      return {
+        stdout: await readFile(stdoutPath, "utf8"),
+        stderr: await readFile(stderrPath, "utf8"),
+      };
+    };
+    const readRecords = async (path: string) =>
+      (await readFile(path, "utf8"))
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line));
 
-    assert.deepEqual(requests, [
+    const { stdout, stderr } = await login();
+    assert.isTrue(
+      stdout.includes(`${serverUrl}/device/auth?userCode=${pairing.userCode}`),
+      "命令输出应包含确认链接",
+    );
+    for (const secret of [pairing.deviceCode, credentials.accessToken]) {
+      assert.isFalse((stdout + stderr).includes(secret), "命令输出不能包含配对或设备秘密");
+    }
+    assert.deepEqual(await readRecords(requestLog), [
       {
         method: "POST",
         url: `${serverUrl}/api/executor/pair`,
@@ -78,14 +100,19 @@ it.effect("rabi login 通过 HTTP 完成设备配对，并在再次执行时复�
         body: { deviceCode: pairing.deviceCode },
       },
     ]);
-    const saved = yield* Effect.promise(() => readFile(credentialPath, "utf8"));
-    assert.deepEqual(JSON.parse(saved), credentials);
-    const { mode } = yield* Effect.promise(() => stat(credentialPath));
-    assert.strictEqual(mode & 0o777, 0o600);
+    const starts = await readRecords(startLog);
+    assert.lengthOf(starts, 1);
+    const [{ args, credentials: credentialsAtStart }] = starts;
+    assert.includeMembers(args, ["--user", "start", "rabi-daemon.service"]);
+    assert.isBelow(args.indexOf("start"), args.indexOf("rabi-daemon.service"));
+    assert.deepInclude(credentialsAtStart, credentials);
+    assert.strictEqual((await stat(credentialPath)).mode & 0o777, 0o600);
 
-    yield* runLogin;
+    await login();
 
-    assert.lengthOf(requests, 2);
-    assert.strictEqual((yield* TestConsole.logLines).at(-1), "已授权");
-  }),
-);
+    assert.lengthOf(await readRecords(requestLog), 2);
+    assert.lengthOf(await readRecords(startLog), 1);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}, 12_000);

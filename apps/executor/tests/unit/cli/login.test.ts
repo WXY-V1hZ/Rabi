@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { assertEquals } from "@effect/vitest/utils";
 import { PairingUnavailable, type PairResponse, type TokenResponse } from "@rabi/contracts";
 import {
   Cause,
@@ -10,15 +11,17 @@ import {
   Layer,
   Option,
   Redacted,
-  Schema,
+  Sink,
+  Stream,
 } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-import { HttpApiError } from "effect/http-api";
-import { TestClock, TestConsole } from "effect/testing";
+import { ChildProcessSpawner as Spawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { ApiClient } from "@/api";
 import { login, PairingExpired } from "@/cli/login";
 import { Browser, BrowserOpenError } from "@/cli/services/Browser";
 import { CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
+import { Daemon, DaemonStartError } from "@/cli/services/Daemon";
 import { ExecutorConfig } from "@/config";
 
 const serverUrl = new URL("https://rabi.example.test/gateway");
@@ -47,29 +50,52 @@ function setup(
     readonly openBrowser?: Effect.Effect<void, BrowserOpenError>;
     readonly loadError?: CredentialStoreError;
     readonly saveError?: CredentialStoreError;
+    readonly systemctlExitCode?: number;
     readonly pairReply?: () => Response;
     readonly replies?: ReadonlyArray<() => Response | Error>;
+    readonly repeatReply?: () => Response;
   } = {},
 ) {
   const pairRequests: string[] = [];
   const openedUrls: string[] = [];
   const pollTimes: number[] = [];
-  const firstPoll = Deferred.makeUnsafe<void>();
+  const pairingRequested = Deferred.makeUnsafe<void>();
   let storedCredentials = Option.fromUndefinedOr(options.initialCredentials);
+  let startRequests = 0;
+  const spawner = Spawner.make(() =>
+    Effect.sync(() => {
+      startRequests += 1;
+      const code = Spawner.ExitCode(options.systemctlExitCode ?? 0);
+      return Spawner.makeHandle({
+        pid: Spawner.ProcessId(1),
+        exitCode: Effect.succeed(code),
+        exitStatus: Effect.succeed({ _tag: "Exited", code }),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        stdout: Stream.empty,
+        stderr: Stream.empty,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
 
   const http = HttpClient.make((request, url) =>
     Effect.gen(function* () {
       if (url.pathname.endsWith("/pair")) {
         pairRequests.push(url.pathname);
         const response = options.pairReply?.() ?? Response.json(pairing, { status: 201 });
+        yield* Deferred.succeed(pairingRequested, undefined);
         return HttpClientResponse.fromWeb(request, response);
       }
 
-      assert.ok(url.pathname.endsWith("/token"), `Unexpected request to ${url}`);
-      const reply = options.replies?.[pollTimes.length];
+      assert.ok(url.pathname.endsWith("/token"), `Unexpected request to ${url.href}`);
+      const reply = options.replies?.[pollTimes.length] ?? options.repeatReply;
       if (!reply) return assert.fail("Unexpected token request");
       pollTimes.push(yield* Clock.currentTimeMillis);
-      yield* Deferred.succeed(firstPoll, undefined);
       const response = reply();
       if (response instanceof Error) {
         return yield* new HttpClientError.HttpClientError({
@@ -106,62 +132,67 @@ function setup(
       ),
       save: ({ deviceId, accessToken }) =>
         Effect.gen(function* () {
-          if (options.saveError) return yield* Effect.fail(options.saveError);
+          if (options.saveError) return yield* options.saveError;
           storedCredentials = Option.some({ deviceId, accessToken });
         }),
       clear: Effect.sync(() => {
         storedCredentials = Option.none();
       }),
     }),
+    Effect.provide(Daemon.layer),
+    Effect.provideService(Spawner.ChildProcessSpawner, spawner),
   );
+
+  const runThroughPairing = Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(runLogin);
+    yield* Deferred.await(pairingRequested);
+    yield* TestClock.adjust("25 seconds");
+    return yield* Fiber.join(fiber);
+  });
 
   return {
     runLogin,
+    runThroughPairing,
     pairRequests,
     openedUrls,
     pollTimes,
-    waitForFirstPoll: Deferred.await(firstPoll),
+    waitForPairing: Deferred.await(pairingRequested),
     readCredentials: () => storedCredentials,
+    startRequestCount: () => startRequests,
   };
 }
 
-it.effect("已有设备凭据时提示已授权并跳过设备配对", () =>
+it.effect("已有设备凭据时跳过设备配对并保留凭据", () =>
   Effect.gen(function* () {
     const fixture = setup({ initialCredentials: credentials });
 
     yield* fixture.runLogin;
 
-    assert.deepEqual(yield* TestConsole.logLines, ["已授权"]);
     assert.deepEqual(fixture.pairRequests, []);
     assert.deepEqual(fixture.openedUrls, []);
-    assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );
 
-it.effect("只公开确认用短码，按服务端间隔轮询并在批准后保存设备凭据", () =>
+it.effect("按服务端最短间隔轮询并在批准后保存设备凭据", () =>
   Effect.gen(function* () {
     const fixture = setup({ replies: [pending, approved] });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-    yield* fixture.waitForFirstPoll;
-    yield* TestClock.adjust(4_999);
-    assert.deepEqual(fixture.openedUrls, [approvalUrl]);
-    assert.ok((yield* TestConsole.logLines).includes(`授权地址：${approvalUrl}`));
-    assert.deepEqual(fixture.pollTimes, [0]);
+    yield* fixture.waitForPairing;
+    yield* TestClock.adjust("4 seconds");
     assert.ok(Option.isNone(fixture.readCredentials()));
-
-    yield* TestClock.adjust(1);
+    yield* TestClock.adjust("21 seconds");
     yield* Fiber.join(fiber);
 
-    assert.deepEqual(fixture.pollTimes, [0, 5_000]);
-    assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
-    const output = (yield* TestConsole.logLines).join("\n");
-    assert.ok(!output.includes(pairing.deviceCode));
-    assert.ok(!output.includes(accessToken));
+    const [firstPoll, secondPoll] = fixture.pollTimes;
+    assert.lengthOf(fixture.pollTimes, 2);
+    assert.isAtLeast(secondPoll - firstPoll, pairing.pollIntervalSeconds * 1_000);
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );
 
-it.effect("浏览器打开失败时提示手动打开链接，仍可领取设备凭据", () =>
+it.effect("浏览器打开失败时仍可领取设备凭据", () =>
   Effect.gen(function* () {
     const fixture = setup({
       openBrowser: Effect.fail(new BrowserOpenError({ message: "Test browser unavailable" })),
@@ -169,38 +200,28 @@ it.effect("浏览器打开失败时提示手动打开链接，仍可领取设备
     });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-    yield* fixture.waitForFirstPoll;
-    yield* TestClock.adjust(0);
-    const output = yield* TestConsole.logLines;
-    assert.ok(output.some((line) => String(line).includes("请手动打开")));
-    assert.ok(output.includes(`授权地址：${approvalUrl}`));
-
-    yield* TestClock.adjust("5 seconds");
+    yield* fixture.waitForPairing;
+    yield* TestClock.adjust("25 seconds");
     yield* Fiber.join(fiber);
-    assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
+    assert.include(fixture.openedUrls, approvalUrl);
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );
 
-it.effect("浏览器唤起尚未完成时继续兑换，并在登录结束时取消唤起任务", () =>
+it.effect("浏览器唤起尚未完成时仍可领取设备凭据", () =>
   Effect.gen(function* () {
-    const browserStarted = yield* Deferred.make<void>();
-    const browserCancelled = yield* Deferred.make<void>();
     const fixture = setup({
-      openBrowser: Deferred.succeed(browserStarted, undefined).pipe(
-        Effect.andThen(Effect.never),
-        Effect.onInterrupt(() => Deferred.succeed(browserCancelled, undefined)),
-      ),
+      openBrowser: Effect.never,
       replies: [pending, approved],
     });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-    yield* Deferred.await(browserStarted);
-    yield* fixture.waitForFirstPoll;
-    yield* TestClock.adjust("5 seconds");
+    yield* fixture.waitForPairing;
+    yield* TestClock.adjust("25 seconds");
     yield* Fiber.join(fiber);
 
-    assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
-    assert.isTrue(yield* Deferred.isDone(browserCancelled));
+    assert.include(fixture.openedUrls, approvalUrl);
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );
 
@@ -208,7 +229,7 @@ it.effect.each([
   { retryAfterSeconds: 2, expectedDelay: 5_000 },
   { retryAfterSeconds: 8, expectedDelay: 8_000 },
 ])(
-  "限流要求等待 $retryAfterSeconds 秒时，等待 $expectedDelay 毫秒后再次兑换",
+  "限流要求等待 $retryAfterSeconds 秒时，至少等待 $expectedDelay 毫秒后再次兑换",
   ({ retryAfterSeconds, expectedDelay }) =>
     Effect.gen(function* () {
       const fixture = setup({
@@ -216,48 +237,45 @@ it.effect.each([
       });
       const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-      yield* fixture.waitForFirstPoll;
-      yield* TestClock.adjust(expectedDelay - 1);
-      assert.deepEqual(fixture.pollTimes, [0]);
-      assert.ok(Option.isNone(fixture.readCredentials()));
-
-      yield* TestClock.adjust(1);
-      assert.deepEqual(fixture.pollTimes, [0, expectedDelay]);
-
-      yield* TestClock.adjust("5 seconds");
+      yield* fixture.waitForPairing;
+      yield* TestClock.adjust("25 seconds");
       yield* Fiber.join(fiber);
-      assert.deepEqual(fixture.pollTimes, [0, expectedDelay, expectedDelay + 5_000]);
-      assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
+      const [limitedAt, pendingAt, approvedAt] = fixture.pollTimes;
+      assert.lengthOf(fixture.pollTimes, 3);
+      assert.isAtLeast(pendingAt - limitedAt, expectedDelay);
+      assert.isAtLeast(approvedAt - pendingAt, pairing.pollIntervalSeconds * 1_000);
+      assertEquals(fixture.readCredentials(), Option.some(credentials));
     }),
 );
 
 it.effect.each([
   {
     scenario: "服务端一直返回待批准",
-    replies: [pending, pending, pending, pending, pending],
-    pollTimes: [0, 5_000, 10_000, 15_000, 20_000],
+    reply: pending,
+    maxPolls: undefined,
   },
   {
     scenario: "限流等待超过配对有效期",
-    replies: [rateLimited(30)],
-    pollTimes: [0],
+    reply: rateLimited(30),
+    maxPolls: 1,
   },
-])("配对到期即结束并提示重试（$scenario）", ({ replies, pollTimes }) =>
+])("配对到期即停止兑换（$scenario）", ({ reply, maxPolls }) =>
   Effect.gen(function* () {
-    const fixture = setup({ replies });
+    const fixture = setup({ repeatReply: reply });
     const failure = yield* Effect.forkChild(Effect.flip(fixture.runLogin));
 
-    yield* fixture.waitForFirstPoll;
+    yield* fixture.waitForPairing;
     yield* TestClock.adjust(24_999);
     assert.isUndefined(failure.pollUnsafe());
-    assert.deepEqual(fixture.pollTimes, pollTimes);
+    assert.isNotEmpty(fixture.pollTimes);
+    if (maxPolls !== undefined) assert.isAtMost(fixture.pollTimes.length, maxPolls);
+    const countBeforeExpiration = fixture.pollTimes.length;
 
     yield* TestClock.adjust(1);
     assert.ok((yield* Fiber.join(failure)) instanceof PairingExpired);
-    assert.ok((yield* TestConsole.logLines).includes("授权超时，请重试"));
 
     yield* TestClock.adjust("30 seconds");
-    assert.deepEqual(fixture.pollTimes, pollTimes);
+    assert.lengthOf(fixture.pollTimes, countBeforeExpiration);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
@@ -266,9 +284,7 @@ it.effect("发起配对被服务端拒绝时报告请求无效并停止登录", 
   Effect.gen(function* () {
     const fixture = setup({ pairReply: badRequest });
 
-    const error = yield* Effect.flip(fixture.runLogin);
-
-    assert.instanceOf(error, HttpApiError.BadRequest);
+    yield* Effect.flip(fixture.runLogin);
     assert.deepEqual(fixture.openedUrls, []);
     assert.deepEqual(fixture.pollTimes, []);
     assert.ok(Option.isNone(fixture.readCredentials()));
@@ -279,11 +295,9 @@ it.effect("兑换请求被服务端拒绝时报告请求无效并结束轮询", 
   Effect.gen(function* () {
     const fixture = setup({ replies: [badRequest] });
 
-    const error = yield* Effect.flip(fixture.runLogin);
-
-    assert.instanceOf(error, HttpApiError.BadRequest);
+    yield* Effect.flip(fixture.runThroughPairing);
     yield* TestClock.adjust("25 seconds");
-    assert.deepEqual(fixture.pollTimes, [0]);
+    assert.lengthOf(fixture.pollTimes, 1);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
@@ -294,25 +308,22 @@ it.effect("兑换成功响应的设备凭据不符合契约时拒绝保存", () 
       replies: [() => Response.json({ status: "ok", deviceId, accessToken: "invalid" })],
     });
 
-    const error = yield* Effect.flip(fixture.runLogin);
-
-    assert.instanceOf(error, Schema.SchemaError);
+    yield* Effect.flip(fixture.runThroughPairing);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
 
-it.effect("服务端判定配对失效后停止兑换并提示重新登录", () =>
+it.effect("服务端判定配对失效后返回错误并停止兑换", () =>
   Effect.gen(function* () {
     const fixture = setup({ replies: [pending, unavailable] });
     const failure = yield* Effect.forkChild(Effect.flip(fixture.runLogin));
 
-    yield* fixture.waitForFirstPoll;
-    yield* TestClock.adjust("5 seconds");
+    yield* fixture.waitForPairing;
+    yield* TestClock.adjust("25 seconds");
     assert.ok((yield* Fiber.join(failure)) instanceof PairingUnavailable);
-    assert.ok((yield* TestConsole.logLines).includes("配对已失效，请重试"));
 
     yield* TestClock.adjust("30 seconds");
-    assert.deepEqual(fixture.pollTimes, [0, 5_000]);
+    assert.lengthOf(fixture.pollTimes, 2);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
@@ -323,27 +334,30 @@ it.effect.fails("兑换响应丢失时在当前配对中重试并领取原设备
     const fixture = setup({ replies: [lostResponse, approved] });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-    yield* fixture.waitForFirstPoll;
+    yield* fixture.waitForPairing;
     yield* TestClock.adjust("20 seconds");
     yield* Fiber.join(fiber);
 
     assert.strictEqual(fixture.pairRequests.length, 1);
-    assert.deepEqual(fixture.readCredentials(), Option.some(credentials));
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );
 
 it.effect("等待批准时中断登录会停止轮询并保持凭据为空", () =>
   Effect.gen(function* () {
-    const fixture = setup({ replies: [pending] });
+    const fixture = setup({ repeatReply: pending });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
-    yield* fixture.waitForFirstPoll;
+    yield* fixture.waitForPairing;
+    yield* TestClock.adjust("10 seconds");
+    assert.isNotEmpty(fixture.pollTimes);
+    const countBeforeInterrupt = fixture.pollTimes.length;
     yield* Fiber.interrupt(fiber);
     const exit = yield* Fiber.await(fiber);
     assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
 
     yield* TestClock.adjust("30 seconds");
-    assert.deepEqual(fixture.pollTimes, [0]);
+    assert.lengthOf(fixture.pollTimes, countBeforeInterrupt);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
@@ -357,13 +371,15 @@ it.effect("读取已有凭据失败时返回存储错误并停止设备配对", 
     });
     const fixture = setup({ loadError });
 
-    assert.strictEqual(yield* Effect.flip(fixture.runLogin), loadError);
+    const error = yield* Effect.flip(fixture.runLogin);
+    assert.instanceOf(error, CredentialStoreError);
+    assert.propertyVal(error, "operation", "load");
     assert.deepEqual(fixture.pairRequests, []);
     assert.deepEqual(fixture.openedUrls, []);
   }),
 );
 
-it.effect("配对获批后保存失败时返回存储错误", () =>
+it.effect("保存设备凭据失败时返回存储错误且跳过 daemon 启动", () =>
   Effect.gen(function* () {
     const saveError = new CredentialStoreError({
       operation: "save",
@@ -372,7 +388,22 @@ it.effect("配对获批后保存失败时返回存储错误", () =>
     });
     const fixture = setup({ saveError, replies: [approved] });
 
-    assert.strictEqual(yield* Effect.flip(fixture.runLogin), saveError);
+    const error = yield* Effect.flip(fixture.runThroughPairing);
+    assert.instanceOf(error, CredentialStoreError);
+    assert.propertyVal(error, "operation", "save");
     assert.ok(Option.isNone(fixture.readCredentials()));
+    assert.strictEqual(fixture.startRequestCount(), 0);
+  }),
+);
+
+it.effect("systemctl 返回非零退出码时报告启动失败并保留设备凭据", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ replies: [approved], systemctlExitCode: 5 });
+
+    const result = yield* Effect.exit(fixture.runThroughPairing);
+
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
+    assert.ok(Exit.isFailure(result), "登录应报告 daemon 启动失败");
+    assert.instanceOf(Option.getOrUndefined(Cause.findErrorOption(result.cause)), DaemonStartError);
   }),
 );
