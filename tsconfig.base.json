@@ -5,6 +5,7 @@
     "types": [],
     "strict": true,
     "noEmit": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    "plugins": [{ "name": "@effect/language-service", "diagnostics": false }]
   }
 }
