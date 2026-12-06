@@ -16,16 +16,16 @@ const login = Command.make("login", {}, loginHandler).pipe(
   ),
 );
 
-const status = Command.make("status", {}, statusHandler).pipe(
+const status = Command.make("status", {}, () => statusHandler).pipe(
   Command.withDescription("Show device pairing, daemon, and connection status"),
 );
 
-const restart = Command.make("restart", {}, restartHandler).pipe(
+const restart = Command.make("restart", {}, () => restartHandler).pipe(
   Command.withDescription("Restart the Rabi daemon"),
 );
 
-const stop = Command.make("stop", {}, stopHandler).pipe(
-  Command.withDescription("Stop the Rabi daemon and keep device credentials"),
+const stop = Command.make("stop", {}, () => stopHandler).pipe(
+  Command.withDescription("Stop the Rabi daemon"),
 );
 
 export const rabi = Command.make("rabi").pipe(
