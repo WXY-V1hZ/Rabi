@@ -4,10 +4,16 @@ import { status as statusHandler } from "./status.ts";
 import { restart as restartHandler } from "./restart.ts";
 import { stop as stopHandler } from "./stop.ts";
 import { Browser } from "./services/Browser.ts";
+import { Layer } from "effect";
+import { ApiClient } from "../api.ts";
+import { ExecutorConfig } from "../config.ts";
+import { CredentialStore } from "./services/CredentialStore.ts";
 
 const login = Command.make("login", {}, loginHandler).pipe(
   Command.withDescription("Pair this device with Rabi"),
-  Command.provide(Browser.layer),
+  Command.provide(
+    Layer.mergeAll(Browser.layer, ApiClient.layer, ExecutorConfig.layer, CredentialStore.layer),
+  ),
 );
 
 const status = Command.make("status", {}, statusHandler).pipe(

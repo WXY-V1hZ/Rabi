@@ -1,23 +1,34 @@
-import { Console, Duration, Effect, Schema } from "effect";
+import { Console, Duration, Effect, Option, Schema } from "effect";
 import { ExecutorConfig } from "../config.ts";
 import { ApiClient } from "../api.ts";
 import { Browser } from "./services/Browser.ts";
+import { CredentialStore } from "./services/CredentialStore.ts";
 
 export class PairingExpired extends Schema.TaggedError<PairingExpired>()("PairingExpired", {}) {}
 
 export const login = Effect.fn("executor.login")(function* () {
-  const config = yield* ExecutorConfig;
+  const credentialStore = yield* CredentialStore;
+  const credential = yield* credentialStore.load;
+  if (Option.isSome(credential)) {
+    return yield* Console.log("已授权");
+  }
+
+  const { hostname, serverUrl, authRelativeUrl } = yield* ExecutorConfig;
   const api = yield* ApiClient;
 
   const pairing = yield* api.auth.pair({
     payload: {
-      deviceName: config.hostname,
+      deviceName: hostname,
     },
   });
 
   const token = yield* Effect.gen(function* () {
     // 构造完整的授权地址
-    const authUrl = new URL(config.authUrl);
+    const authBaseUrl = new URL(serverUrl);
+    if (!authBaseUrl.pathname.endsWith("/")) {
+      authBaseUrl.pathname += "/";
+    }
+    const authUrl = new URL(authRelativeUrl, authBaseUrl);
     authUrl.searchParams.set("userCode", pairing.userCode);
     // 后台唤起浏览器
     const browser = yield* Browser;
@@ -53,16 +64,11 @@ export const login = Effect.fn("executor.login")(function* () {
       duration: Duration.seconds(pairing.expiresInSeconds),
       orElse: () => Effect.fail(new PairingExpired()),
     }),
-    Effect.catchTags({
-      PairingExpired: (error) =>
-        Console.log("授权超时，请运行 rabi login 重试").pipe(Effect.andThen(Effect.fail(error))),
-      PairingUnavailable: (error) =>
-        Console.log("配对已失效，请运行 rabi login 重试").pipe(Effect.andThen(Effect.fail(error))),
-    }),
+    Effect.tapErrorTag("PairingExpired", () => Console.log("授权超时，请重试")),
+    Effect.tapErrorTag("PairingUnavailable", () => Console.log("配对已失效，请重试")),
   );
 
-  // TODO 保存凭据
-  yield* Console.log(token);
+  yield* credentialStore.save(token);
   // TODO 拉起 daemon
   yield* Console.log("requestDaemonStart");
 });

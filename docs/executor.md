@@ -4,9 +4,9 @@ Executor 使用 Node.js 和 Effect，运行在用户设备上。CLI 负责接入
 
 ## 开发现状
 
-开发时可从仓库根目录运行 `pnpm cli --help` 查看已注册的 `login`、`status`、`restart` 和 `stop`。`login` 使用本机 hostname 发起配对，打印确认链接，在后台尝试打开默认浏览器，并用服务端返回的 `deviceCode` 轮询兑换。其他命令只打印占位信息。服务端配对端点、Web 确认页、凭据持久化、daemon 启动与托管、WSS 连接都待实现。 [CLI 命令树](../apps/executor/src/cli/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
+开发时可从仓库根目录运行 `pnpm cli --help` 查看已注册的 `login`、`status`、`restart` 和 `stop`。`login` 先读取本地凭据，读到可解码的凭据时显示「已授权」并返回。缺少凭据时，CLI 使用本机 hostname 发起配对，打印确认链接，在后台尝试打开默认浏览器，并用服务端返回的 `deviceCode` 轮询兑换。兑换成功后原子写入设备凭据。服务端配对端点、Web 确认页、daemon 启动与托管、WSS 连接待实现，`status`、`restart` 和 `stop` 仍为占位命令。 [CLI 命令树](../apps/executor/src/cli/index.ts) · [登录流程](../apps/executor/src/cli/login.ts)
 
-`ExecutorConfig` 通过 `RABI_SERVER_URL` 读取服务端地址，默认使用 `http://localhost:3000`，并读取本机 hostname。`ApiClient` 根据该地址和共享契约构造 HTTP 客户端。 [Executor 配置](../apps/executor/src/config.ts) · [Executor 客户端](../apps/executor/src/api.ts)
+`ExecutorConfig` 通过 `RABI_SERVER_URL` 读取服务端地址，默认使用 `http://localhost:3000`，并读取本机 hostname。`ApiClient` 根据该地址和共享契约构造 HTTP 客户端。`RABI_CREDENTIAL_RELATIVE_FILE_PATH` 指定设备凭据文件相对于当前账号主目录的路径，默认使用 `credential.json`。配置加载时会检查路径，支持 `.config/rabi/credential.json` 这类子目录路径。 [Executor 配置](../apps/executor/src/config.ts) · [Executor 客户端](../apps/executor/src/api.ts)
 
 共享包已有 `ExecutorApi` 下的 `auth` group 和 `UserApi` 下的 `device` group。Executor 的请求、响应和错误 Schema 已声明，Web 的设备端点目前是占位声明。Effect 的 `.prefix()` 会作用于调用时已加入的 group 或端点，先调用 `.add()`，再应用前缀。 [Executor API](../packages/contracts/src/executor/index.ts) · [兑换端点声明](../packages/contracts/src/executor/auth/group.ts) · [Web 设备端点声明](../packages/contracts/src/user/device.ts)
 
@@ -45,7 +45,7 @@ CLI 从配置的服务端地址拼出 `/device/auth?userCode=…`。用户登录
 
 ## 凭据与进程
 
-首版用单一 `accessToken` 验证设备连接。它由 server 为单台设备随机签发，撤销前可长期复用。配对有效期约束预览、批准和兑换。Linux 首版由 CLI 将凭据原子写入当前操作系统账号下权限为 `0600` 的文件，daemon 以同一账号读取。缺少凭据时，daemon 提示运行 `rabi login` 并退出。
+首版用单一 `accessToken` 验证设备连接。它由 server 为单台设备随机签发，撤销前可长期复用。配对有效期约束预览、批准和兑换。CLI 将 `deviceId` 和 `accessToken` 原子写入当前操作系统账号下权限为 `0600` 的 JSON 文件。daemon 将以同一账号读取凭据，缺少凭据时提示运行 `rabi login` 并退出。 [凭据存储](../apps/executor/src/cli/services/CredentialStore.ts)
 
 `rabi daemon` 以前台进程形式运行，由 `systemd --user` 托管。启用 lingering 后，退出最后一个 SSH 会话时 daemon 继续运行。开机自启放到下一阶段。 [systemd 用户服务生命周期](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
