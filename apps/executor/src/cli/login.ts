@@ -7,6 +7,7 @@ import { CredentialStore } from "./services/CredentialStore.ts";
 export class PairingExpired extends Schema.TaggedError<PairingExpired>()("PairingExpired", {}) {}
 
 export const login = Effect.fn("executor.login")(function* () {
+  // TODO: 多用户使用同一个executor以及授权的撤消
   const credentialStore = yield* CredentialStore;
   const credential = yield* credentialStore.load;
   if (Option.isSome(credential)) {
@@ -69,6 +70,6 @@ export const login = Effect.fn("executor.login")(function* () {
   );
 
   yield* credentialStore.save(token);
-  // TODO 拉起 daemon
+  // TODO: 拉起 daemon
   yield* Console.log("requestDaemonStart");
 });

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { DeviceCode, Seconds } from "../../shared/schemas.ts";
+import { DeviceAccessToken, DeviceCode, DeviceId, Seconds } from "../../shared/schemas.ts";
 
 export const PairRequest = Schema.Struct({
   deviceName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
@@ -20,8 +20,8 @@ export const TokenResponse = Schema.Union([
   Schema.Struct({ status: Schema.Literal("pending") }),
   Schema.Struct({
     status: Schema.Literal("ok"),
-    deviceId: Schema.NonEmptyString,
-    accessToken: Schema.RedactedFromValue(Schema.NonEmptyString),
+    deviceId: DeviceId,
+    accessToken: DeviceAccessToken,
   }),
 ]);
 

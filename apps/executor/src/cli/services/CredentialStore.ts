@@ -1,14 +1,18 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { ExecutorConfig } from "../../config.ts";
 import { Match } from "effect";
+import { DeviceAccessToken, DeviceId } from "@rabi/contracts";
 
-const CredentialSchema = Schema.fromJsonString(
+class Credential extends Schema.Opaque<Credential>()(
   Schema.Struct({
-    deviceId: Schema.NonEmptyString,
-    accessToken: Schema.RedactedFromValue(Schema.NonEmptyString),
+    deviceId: DeviceId,
+    accessToken: DeviceAccessToken,
   }),
-);
-type Credential = typeof CredentialSchema.Type;
+) {
+  private static readonly json = Schema.fromJsonString(this);
+  static readonly decodeJson = Schema.decodeEffect(this.json);
+  static readonly encodeJson = Schema.encodeEffect(this.json);
+}
 
 export class CredentialStoreError extends Schema.TaggedError<CredentialStoreError>()(
   "CredentialStoreError",
@@ -28,11 +32,8 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
       const { configDir, credentialRelativeFilePath } = yield* ExecutorConfig;
       const credPath = path.join(configDir, credentialRelativeFilePath);
 
-      const decode = Schema.decodeUnknownEffect(CredentialSchema);
-      const encode = Schema.encodeEffect(CredentialSchema);
-
       const load = fs.readFileString(credPath).pipe(
-        Effect.flatMap(decode),
+        Effect.flatMap(Credential.decodeJson),
         Effect.asSome, // 解码后作为 Option 返回
         // 如果文件不存在则直接返回 none
         Effect.catchReason("PlatformError", "NotFound", () =>
@@ -51,9 +52,9 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
         }),
       );
 
-      const save = Effect.fn("executor.credential.save")(
+      const save = Effect.fnUntraced(
         function* (credential: Credential) {
-          const content = yield* encode(credential);
+          const content = yield* Credential.encodeJson(credential);
           const credDir = path.dirname(credPath);
           yield* fs.makeDirectory(credDir, { recursive: true, mode: 0o700 });
           // 在临时目录中写入临时文件

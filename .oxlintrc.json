@@ -7,5 +7,23 @@
   "rules": {},
   "env": {
     "builtin": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["apps/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)packages/contracts(/|$)|^@rabi/contracts/",
+                "message": "这种导入行为是禁止的，请通过 @rabi/contracts 的公开入口导入。"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
