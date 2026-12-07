@@ -24,7 +24,7 @@ export const TokenResponse = Schema.Union([
     accessToken: DeviceAccessToken,
     userId: UserId,
   }),
-]).pipe(Schema.brand("TokenResponse"));
+]);
 
 export const CheckResponse = Schema.Struct({
   deviceId: DeviceId,
