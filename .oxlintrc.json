@@ -5,11 +5,32 @@
   "categories": {
     "correctness": "error"
   },
-  "rules": { "effecttsgo/unstable-api-usage": "off" },
+  "rules": {
+    "effecttsgo/catch-all-to-map-error": "error",
+    "effecttsgo/catch-refail-to-tap-error": "error",
+    "effecttsgo/global-error-in-effect-failure": "error",
+    "effecttsgo/unstable-api-usage": "off"
+  },
   "env": {
     "builtin": true
   },
   "overrides": [
+    {
+      "files": ["packages/contracts/src/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^effect/cli(?:/|$)",
+                "message": "请在 CLI 的命令边界将共享契约错误转换成用户提示。"
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["apps/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
