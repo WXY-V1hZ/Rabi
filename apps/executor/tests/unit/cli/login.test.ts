@@ -159,8 +159,7 @@ function setup(
       hostname: "test-device",
       authRelativeUrl: "device/auth",
       serverUrl,
-      rabiHomeDir: "/unused",
-      credentialRelativeFilePath: "credential.json",
+      credentialFilePath: "/unused/credential.json",
     }),
     Effect.provideService(Browser, {
       open: (url) =>

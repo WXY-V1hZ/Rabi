@@ -43,8 +43,7 @@ const setup = Effect.gen(function* () {
       hostname: "test-device",
       authRelativeUrl: "device/auth",
       serverUrl: new URL("https://rabi.example.test"),
-      rabiHomeDir: root,
-      credentialRelativeFilePath: path.join("devices", "credential.json"),
+      credentialFilePath: credentialPath,
     }),
   );
   const seedCredentials = Effect.gen(function* () {

@@ -24,7 +24,9 @@ const credentials = {
 
 async function withLoginFixture(
   test: (fixture: {
-    login: () => Promise<{ code: number | null; stdout: string; stderr: string }>;
+    login: (
+      legacyCredentialRelativeFilePath?: string,
+    ) => Promise<{ code: number | null; stdout: string; stderr: string }>;
     credentialPath: string;
     requestLog: string;
     startLog: string;
@@ -36,8 +38,7 @@ async function withLoginFixture(
     const bin = join(home, "bin");
     const requestLog = join(home, "requests.jsonl");
     const startLog = join(home, "starts.jsonl");
-    const credentialRelativeFilePath = "devices/credential.json";
-    const credentialPath = join(home, ".rabi", credentialRelativeFilePath);
+    const credentialPath = join(home, ".rabi", "credential.json");
     const fixturePath = join(home, "pairing.json");
     await writeFile(
       fixturePath,
@@ -59,7 +60,7 @@ process.exitCode = Number(process.env.RABI_TEST_SYSTEMCTL_EXIT_CODE);
       { mode: 0o700 },
     );
 
-    const login = async () => {
+    const login = async (legacyCredentialRelativeFilePath?: string) => {
       const stdoutPath = join(home, "stdout");
       const stderrPath = join(home, "stderr");
       await using output = await open(stdoutPath, "w");
@@ -73,7 +74,7 @@ process.exitCode = Number(process.env.RABI_TEST_SYSTEMCTL_EXIT_CODE);
           DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "session-bus")}`,
           PATH: bin,
           RABI_SERVER_URL: serverUrl,
-          RABI_CREDENTIAL_RELATIVE_FILE_PATH: credentialRelativeFilePath,
+          RABI_CREDENTIAL_RELATIVE_FILE_PATH: legacyCredentialRelativeFilePath,
           RABI_TEST_PAIRING_FIXTURE: fixturePath,
           RABI_TEST_CREDENTIAL_PATH: credentialPath,
           RABI_TEST_START_LOG: startLog,
@@ -102,10 +103,10 @@ const readRecords = async (path: string) =>
     .map((line) => JSON.parse(line));
 
 it(
-  "rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登录复用凭据",
+  "rabi login 在固定路径保存设备凭据并启动 daemon，再次登录复用凭据",
   () =>
     withLoginFixture(async ({ login, credentialPath, requestLog, startLog }) => {
-      const { code, stdout, stderr } = await login();
+      const { code, stdout, stderr } = await login("devices/credential.json");
       assert.strictEqual(code, 0, stderr);
       assert.isTrue(
         stdout.includes(`${serverUrl}/device/auth?userCode=${pairing.userCode}`),

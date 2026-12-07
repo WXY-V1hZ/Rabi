@@ -30,10 +30,9 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
     make: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { rabiHomeDir, credentialRelativeFilePath } = yield* ExecutorConfig;
-      const credPath = path.join(rabiHomeDir, credentialRelativeFilePath);
+      const { credentialFilePath } = yield* ExecutorConfig;
 
-      const load = fs.readFileString(credPath).pipe(
+      const load = fs.readFileString(credentialFilePath).pipe(
         Effect.flatMap(Credential.decodeJson),
         Effect.asSome, // 解码后作为 Option 返回
         // 如果文件不存在则直接返回 none
@@ -47,7 +46,7 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
           });
           return new CredentialStoreError({
             operation: "load",
-            path: credPath,
+            path: credentialFilePath,
             message,
           });
         }),
@@ -56,27 +55,27 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
       const save = Effect.fnUntraced(
         function* (credential: Credential) {
           const content = yield* Credential.encodeJson(credential);
-          const credDir = path.dirname(credPath);
+          const credDir = path.dirname(credentialFilePath);
           yield* fs.makeDirectory(credDir, { recursive: true, mode: 0o700 });
           // 在临时目录中写入临时文件
           const stagingDir = yield* fs.makeTempDirectoryScoped({
             directory: credDir,
             prefix: ".credentials-",
           });
-          const stagingPath = path.join(stagingDir, "credentials");
-          yield* fs.writeFileString(stagingPath, content, {
+          const tempFilePath = path.join(stagingDir, "credentials");
+          yield* fs.writeFileString(tempFilePath, content, {
             flag: "wx",
             mode: 0o600,
           });
           // 原子替换为目标文件
-          yield* fs.rename(stagingPath, credPath);
+          yield* fs.rename(tempFilePath, credentialFilePath);
         },
         Effect.scoped,
         Effect.mapError(
           (error) =>
             new CredentialStoreError({
               operation: "save",
-              path: credPath,
+              path: credentialFilePath,
               message: Match.valueTags(error, {
                 PlatformError: (e) => `无法保存设备凭据（${e.reason._tag}）`,
                 SchemaError: () => "无法编码设备凭据",
@@ -85,13 +84,13 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
         ),
       );
 
-      const clear = fs.remove(credPath, { force: true }).pipe(
+      const clear = fs.remove(credentialFilePath, { force: true }).pipe(
         Effect.catchTag(
           "PlatformError",
           (error) =>
             new CredentialStoreError({
               operation: "clear",
-              path: credPath,
+              path: credentialFilePath,
               message: `无法删除设备凭据：${error.reason._tag}`,
             }),
         ),

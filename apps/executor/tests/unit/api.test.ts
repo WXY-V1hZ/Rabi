@@ -19,8 +19,7 @@ it.effect("校验设备凭据时漏传 token 会在发出请求前触发 defect"
         hostname: "test-device",
         authRelativeUrl: "device/auth",
         serverUrl: new URL("https://rabi.example.test"),
-        rabiHomeDir: "/unused",
-        credentialRelativeFilePath: "credential.json",
+        credentialFilePath: "/unused/credential.json",
       }),
     );
 
