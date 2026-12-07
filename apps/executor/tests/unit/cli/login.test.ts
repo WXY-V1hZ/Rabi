@@ -30,7 +30,7 @@ import { ApiClient } from "@/api";
 import { login } from "@/cli/login";
 import { Browser, BrowserOpenError } from "@/cli/services/Browser";
 import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
-import { Daemon, DaemonError } from "@/cli/services/Daemon";
+import { Daemon, DaemonNotInstalled, DaemonOperationFailed } from "@/cli/services/Daemon";
 import { ExecutorConfig } from "@/config";
 
 const serverUrl = new URL("https://rabi.example.test/gateway");
@@ -79,6 +79,7 @@ function setup(
     readonly openBrowser?: Effect.Effect<void, BrowserOpenError>;
     readonly loadError?: CredentialStoreError;
     readonly saveError?: CredentialStoreError;
+    readonly systemctlLoadState?: "loaded" | "not-found";
     readonly systemctlExitCode?: number;
     readonly checkReply?: () => Response;
     readonly pairReply?: () => Response;
@@ -93,10 +94,16 @@ function setup(
   const pairingRequested = Deferred.makeUnsafe<void>();
   let storedCredentials = Option.fromUndefinedOr(options.initialCredentials);
   let startRequests = 0;
-  const spawner = Spawner.make(() =>
+  const spawner = Spawner.make((command) =>
     Effect.sync(() => {
-      startRequests += 1;
-      const code = Spawner.ExitCode(options.systemctlExitCode ?? 0);
+      const isShow = command._tag === "StandardCommand" && command.args.includes("show");
+      if (!isShow) startRequests += 1;
+      const code = Spawner.ExitCode(isShow ? 0 : (options.systemctlExitCode ?? 0));
+      const stdout = isShow
+        ? Stream.make(
+            `LoadState=${options.systemctlLoadState ?? "loaded"}\nActiveState=inactive\n`,
+          ).pipe(Stream.encodeText)
+        : Stream.empty;
       return Spawner.makeHandle({
         pid: Spawner.ProcessId(1),
         exitCode: Effect.succeed(code),
@@ -104,7 +111,7 @@ function setup(
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,
-        stdout: Stream.empty,
+        stdout,
         stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -527,7 +534,20 @@ it.effect("保存设备凭据失败时报告登录错误且跳过 daemon 启动"
   }),
 );
 
-it.effect("systemctl 返回非零退出码时报告启动失败并保留设备凭据", () =>
+it.effect("本地服务不存在时保留设备凭据并跳过启动", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ replies: [approved], systemctlLoadState: "not-found" });
+
+    const error = yield* Effect.flip(fixture.runThroughPairing);
+
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
+    assert.instanceOf(error, CliError.UserError);
+    assert.instanceOf(error.cause, DaemonNotInstalled);
+    assert.strictEqual(fixture.startRequestCount(), 0);
+  }),
+);
+
+it.effect("已安装的服务重启返回退出码 5 时报告执行失败并保留设备凭据", () =>
   Effect.gen(function* () {
     const fixture = setup({ replies: [approved], systemctlExitCode: 5 });
 
@@ -535,7 +555,7 @@ it.effect("systemctl 返回非零退出码时报告启动失败并保留设备�
 
     assertEquals(fixture.readCredentials(), Option.some(credentials));
     assert.instanceOf(error, CliError.UserError);
-    assert.instanceOf(error.cause, DaemonError);
+    assert.instanceOf(error.cause, DaemonOperationFailed);
     assert.propertyVal(error.cause, "operation", "restart");
   }),
 );

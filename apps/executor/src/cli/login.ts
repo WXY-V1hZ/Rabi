@@ -1,4 +1,5 @@
 import { Console, Duration, Effect, Option } from "effect";
+import type { CliError } from "effect/cli";
 import { ExecutorConfig } from "../config.ts";
 import { ApiClient } from "../api.ts";
 import { Browser } from "./services/Browser.ts";
@@ -96,10 +97,10 @@ export const login = Effect.fn("executor.login")(
 
     const daemon = yield* Daemon;
     yield* daemon.restart.pipe(
-      Effect.catchTag(
-        "DaemonError",
-        toCliError("设备已添加，但服务启动失败。请运行 rabi restart 重试"),
-      ),
+      Effect.catchTags({
+        DaemonNotInstalled: toCliError("设备已添加，但本地服务不存在。安装后请运行 rabi restart"),
+        DaemonOperationFailed: toCliError("设备已添加，但服务启动失败。请运行 rabi restart 重试"),
+      }),
     );
   },
   Effect.catchTags({
@@ -113,4 +114,4 @@ export const login = Effect.fn("executor.login")(
           : "设备配对请求失败，Rabi 服务暂不可用，请联系管理员",
       )(error),
   }),
-);
+) satisfies () => Effect.Effect<void, CliError.UserError, unknown>;

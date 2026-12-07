@@ -1,50 +1,27 @@
-import { Context, Effect, Layer, Schema, Stream } from "effect";
+import { Context, Data, Effect, Layer, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-const DaemonOperation = Schema.Literals(["restart", "stop", "status"]);
-
-export class DaemonError extends Schema.TaggedError<
-  DaemonError,
-  { readonly brand: unique symbol }
->()("DaemonError", {
-  operation: DaemonOperation,
-  message: Schema.String,
-}) {}
-
-export interface DaemonStatus {
-  readonly loadState: string;
-  readonly activeState: string;
+export class DaemonNotInstalled extends Data.TaggedError("DaemonNotInstalled")<{}> {
+  override get message(): string {
+    return "本地服务不存在";
+  }
 }
 
-type DaemonAction = Exclude<DaemonError["operation"], "status">;
+export class DaemonOperationFailed extends Data.TaggedError("DaemonOperationFailed")<{
+  readonly operation: "restart" | "stop" | "status";
+  readonly cause: unknown;
+}> {
+  override get message(): string {
+    return "systemctl 执行失败";
+  }
+}
+
 const unit = "rabi-daemon.service";
 
 export class Daemon extends Context.Service<Daemon>()("rabi/executor/Daemon", {
   make: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner;
-    const runAction = (operation: DaemonAction) =>
-      spawner
-        .exitCode(
-          ChildProcess.make("systemctl", ["--user", operation, unit], {
-            stderr: "inherit",
-          }),
-        )
-        .pipe(
-          Effect.mapError(
-            (error) =>
-              new DaemonError({
-                operation,
-                message: `无法执行 systemctl ${operation}：${error.message}`,
-              }),
-          ),
-          Effect.filterOrFail(
-            (code) => code === 0,
-            (code) => new DaemonError({ operation, message: `systemctl 退出码：${code}` }),
-          ),
-          Effect.asVoid,
-        );
-
     const status = Effect.gen(function* () {
       const command = ChildProcess.make(
         "systemctl",
@@ -57,18 +34,12 @@ export class Daemon extends Context.Service<Daemon>()("rabi/executor/Daemon", {
             concurrency: "unbounded",
           }),
         ),
-        Effect.mapError(
-          (error) =>
-            new DaemonError({
-              operation: "status",
-              message: `无法查询 systemctl：${error.message}`,
-            }),
-        ),
+        Effect.mapError((cause) => new DaemonOperationFailed({ operation: "status", cause })),
       );
       if (code !== 0) {
-        return yield* new DaemonError({
+        return yield* new DaemonOperationFailed({
           operation: "status",
-          message: `systemctl 退出码：${code}`,
+          cause: new Error(`systemctl 退出码：${code}`),
         });
       }
       const props = new Map(
@@ -81,15 +52,34 @@ export class Daemon extends Context.Service<Daemon>()("rabi/executor/Daemon", {
           }),
       );
       const loadState = props.get("LoadState");
+      if (loadState === "not-found") {
+        return yield* new DaemonNotInstalled();
+      }
       const activeState = props.get("ActiveState");
-      if (loadState === undefined || activeState === undefined) {
-        return yield* new DaemonError({
+      if (!loadState || !activeState) {
+        return yield* new DaemonOperationFailed({
           operation: "status",
-          message: "systemctl 输出缺少 LoadState 或 ActiveState",
+          cause: new Error("systemctl 输出缺少 LoadState 或 ActiveState"),
         });
       }
       return { loadState, activeState };
     }).pipe(Effect.scoped);
+
+    const runAction = (operation: "restart" | "stop") =>
+      Effect.gen(function* () {
+        yield* status;
+        const code = yield* spawner
+          .exitCode(
+            ChildProcess.make("systemctl", ["--user", operation, unit], { stderr: "inherit" }),
+          )
+          .pipe(Effect.mapError((cause) => new DaemonOperationFailed({ operation, cause })));
+        if (code !== 0) {
+          return yield* new DaemonOperationFailed({
+            operation,
+            cause: new Error(`systemctl 退出码：${code}`),
+          });
+        }
+      });
 
     return {
       restart: runAction("restart"),

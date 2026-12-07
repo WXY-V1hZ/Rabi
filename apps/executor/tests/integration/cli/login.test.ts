@@ -49,13 +49,15 @@ async function withLoginFixture(
     await writeFile(
       join(bin, "systemctl"),
       `#!/usr/bin/env node
-const { appendFileSync, readFileSync } = require("node:fs");
-const credentials = JSON.parse(readFileSync(process.env.RABI_TEST_CREDENTIAL_PATH, "utf8"));
-appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
-  args: process.argv.slice(2),
-  credentials,
-}) + "\\n");
-process.exitCode = Number(process.env.RABI_TEST_SYSTEMCTL_EXIT_CODE);
+const { appendFileSync, readFileSync, writeSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (args.includes("show")) {
+  writeSync(1, "LoadState=loaded\\nActiveState=inactive\\n");
+} else {
+  const credentials = JSON.parse(readFileSync(process.env.RABI_TEST_CREDENTIAL_PATH, "utf8"));
+  appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({ args, credentials }) + "\\n");
+  process.exitCode = Number(process.env.RABI_TEST_SYSTEMCTL_EXIT_CODE);
+}
 `,
       { mode: 0o700 },
     );
