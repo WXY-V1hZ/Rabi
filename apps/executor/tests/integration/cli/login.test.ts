@@ -5,7 +5,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PairResponse, TokenResponse } from "@rabi/contracts";
-import { assert, it } from "vitest";
+import { assert, expect, it } from "vitest";
 
 const cli = fileURLToPath(new URL("../../../src/index.ts", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/pairing.mjs", import.meta.url));
@@ -29,7 +29,7 @@ async function withLoginFixture(
     requestLog: string;
     startLog: string;
   }) => Promise<void>,
-  { systemctlExitCode = 0 } = {},
+  { systemctlExitCode = 0, blockCredentialSave = false } = {},
 ) {
   const home = await mkdtemp(join(os.tmpdir(), "rabi-login-"));
   try {
@@ -39,7 +39,10 @@ async function withLoginFixture(
     const credentialRelativeFilePath = "devices/credential.json";
     const credentialPath = join(home, ".rabi", credentialRelativeFilePath);
     const fixturePath = join(home, "pairing.json");
-    await writeFile(fixturePath, JSON.stringify({ serverUrl, pairing, credentials, requestLog }));
+    await writeFile(
+      fixturePath,
+      JSON.stringify({ serverUrl, pairing, credentials, requestLog, blockCredentialSave }),
+    );
     await mkdir(bin);
     await symlink(process.execPath, join(bin, "node"));
     await writeFile(
@@ -164,6 +167,22 @@ it(
         assert.deepEqual(JSON.parse(await readFile(credentialPath, "utf8")), credentials);
       },
       { systemctlExitCode: 5 },
+    ),
+  12_000,
+);
+
+it(
+  "rabi login 在设备凭据保存失败后提示重新登录且跳过 daemon 启动",
+  () =>
+    withLoginFixture(
+      async ({ login, startLog }) => {
+        const { code, stdout, stderr } = await login();
+
+        assert.strictEqual(code, 1);
+        assert.include(stdout + stderr, "rabi login");
+        await expect(stat(startLog)).rejects.toMatchObject({ code: "ENOENT" });
+      },
+      { blockCredentialSave: true },
     ),
   12_000,
 );

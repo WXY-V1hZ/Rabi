@@ -1,7 +1,7 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
-const { serverUrl, pairing, credentials, requestLog } = JSON.parse(
+const { serverUrl, pairing, credentials, requestLog, blockCredentialSave } = JSON.parse(
   readFileSync(process.env.RABI_TEST_PAIRING_FIXTURE, "utf8"),
 );
 
@@ -29,6 +29,9 @@ globalThis.fetch = async (input, init) => {
     case `${serverUrl}/api/executor/auth/pair`:
       return Response.json(pairing, { status: 201 });
     case `${serverUrl}/api/executor/auth/token`:
+      if (blockCredentialSave) {
+        mkdirSync(process.env.RABI_TEST_CREDENTIAL_PATH, { recursive: true });
+      }
       return Response.json({ status: "ok", ...credentials });
     case `${serverUrl}/api/executor/auth/check`:
       return Response.json({ deviceId: credentials.deviceId, userId: credentials.userId });

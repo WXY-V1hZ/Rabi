@@ -83,7 +83,13 @@ export const login = Effect.fn("executor.login")(function* () {
     ),
   );
 
-  yield* credentialStore.save(Credential.make(token));
+  yield* credentialStore
+    .save(Credential.make(token))
+    .pipe(
+      Effect.tapErrorTag("CredentialStoreError", () =>
+        Console.error("设备已添加，但凭据保存失败。请运行 rabi login 重试"),
+      ),
+    );
 
   const daemon = yield* Daemon;
   yield* daemon.restart.pipe(
