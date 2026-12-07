@@ -21,7 +21,7 @@ import {
   Stream,
 } from "effect";
 import { CliError } from "effect/cli";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { ChildProcessSpawner as Spawner } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -133,6 +133,9 @@ function setup(
       }
 
       assert.ok(url.pathname.endsWith("/token"), `Unexpected request to ${url.href}`);
+      const tokenRequest = yield* HttpClientRequest.toWeb(request).pipe(Effect.orDie);
+      const payload: unknown = yield* Effect.promise(() => tokenRequest.json());
+      assert.deepEqual(payload, { deviceCode: pairing.deviceCode });
       const reply = options.replies?.[pollTimes.length] ?? options.repeatReply;
       if (!reply) return assert.fail("Unexpected token request");
       pollTimes.push(yield* Clock.currentTimeMillis);
@@ -453,8 +456,7 @@ it.effect("服务端判定配对失效后提示重新登录并停止兑换", () 
   }),
 );
 
-// 设计要求复用当前配对。当前 CLI 收到传输错误后直接退出。
-it.effect.fails("兑换响应丢失时在当前配对中重试并领取原设备凭据", () =>
+it.effect("兑换响应丢失时在当前配对中重试并领取原设备凭据", () =>
   Effect.gen(function* () {
     const fixture = setup({ replies: [lostResponse, approved] });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
@@ -464,6 +466,9 @@ it.effect.fails("兑换响应丢失时在当前配对中重试并领取原设备
     yield* Fiber.join(fiber);
 
     assert.strictEqual(fixture.pairRequests.length, 1);
+    const [firstPoll, retryAt] = fixture.pollTimes;
+    assert.lengthOf(fixture.pollTimes, 2);
+    assert.isAtLeast(retryAt - firstPoll, pairing.pollIntervalSeconds * 1_000);
     assertEquals(fixture.readCredentials(), Option.some(credentials));
   }),
 );

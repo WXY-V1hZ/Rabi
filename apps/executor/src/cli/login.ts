@@ -66,6 +66,9 @@ export const login = Effect.fn("executor.login")(
                 status: "pending",
               } as const);
             }),
+            Effect.catchReason("HttpClientError", "TransportError", () =>
+              Effect.succeed({ status: "pending" } as const),
+            ),
           );
         if (token.status === "ok") {
           return token;
