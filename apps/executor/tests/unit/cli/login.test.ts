@@ -1,6 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import { assertEquals } from "@effect/vitest/utils";
-import { PairingUnavailable, type PairResponse, type TokenResponse } from "@rabi/contracts";
+import {
+  PairingUnavailable,
+  type CheckResponse,
+  type PairResponse,
+  type TokenResponse,
+} from "@rabi/contracts";
 import {
   Cause,
   Clock,
@@ -10,7 +15,7 @@ import {
   Fiber,
   Layer,
   Option,
-  Redacted,
+  Schema,
   Sink,
   Stream,
 } from "effect";
@@ -20,7 +25,7 @@ import { TestClock } from "effect/testing";
 import { ApiClient } from "@/api";
 import { login, PairingExpired } from "@/cli/login";
 import { Browser, BrowserOpenError } from "@/cli/services/Browser";
-import { CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
+import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
 import { Daemon, DaemonStartError } from "@/cli/services/Daemon";
 import { ExecutorConfig } from "@/config";
 
@@ -33,11 +38,31 @@ const pairing = {
   pollIntervalSeconds: 5,
 } satisfies typeof PairResponse.Encoded;
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
+const userId = "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e";
 const accessToken = "b".repeat(64);
-const credentials = { deviceId, accessToken: Redacted.make(accessToken) };
+const previousAccessToken = "c".repeat(64);
+const decodeCredential = Schema.decodeUnknownSync(Credential);
+const credentials = decodeCredential({ deviceId, userId, accessToken });
+const previousCredentials = decodeCredential({
+  deviceId,
+  userId,
+  accessToken: previousAccessToken,
+});
 const pending = () => Response.json({ status: "pending" } satisfies typeof TokenResponse.Encoded);
 const approved = () =>
-  Response.json({ status: "ok", deviceId, accessToken } satisfies typeof TokenResponse.Encoded);
+  Response.json({
+    status: "ok",
+    deviceId,
+    userId,
+    accessToken,
+  } satisfies typeof TokenResponse.Encoded);
+const validCredential = () =>
+  Response.json({ deviceId, userId } satisfies typeof CheckResponse.Encoded);
+const invalidCredential = () =>
+  Response.json(
+    { _tag: "InvalidDeviceCredential" },
+    { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
+  );
 const badRequest = () => new Response(null, { status: 400 });
 const rateLimited = (seconds: number) => () =>
   new Response(null, { status: 429, headers: { "Retry-After": String(seconds) } });
@@ -51,11 +76,13 @@ function setup(
     readonly loadError?: CredentialStoreError;
     readonly saveError?: CredentialStoreError;
     readonly systemctlExitCode?: number;
+    readonly checkReply?: () => Response;
     readonly pairReply?: () => Response;
     readonly replies?: ReadonlyArray<() => Response | Error>;
     readonly repeatReply?: () => Response;
   } = {},
 ) {
+  const checkedAuthorizations: Array<string | undefined> = [];
   const pairRequests: string[] = [];
   const openedUrls: string[] = [];
   const pollTimes: number[] = [];
@@ -85,6 +112,15 @@ function setup(
 
   const http = HttpClient.make((request, url) =>
     Effect.gen(function* () {
+      if (url.pathname.endsWith("/check")) {
+        assert.strictEqual(request.method, "GET");
+        checkedAuthorizations.push(request.headers.authorization);
+        const response = options.checkReply?.();
+        if (!response) return assert.fail("Unexpected credential check");
+        return HttpClientResponse.fromWeb(request, response);
+      }
+
+      assert.isUndefined(request.headers.authorization);
       if (url.pathname.endsWith("/pair")) {
         pairRequests.push(url.pathname);
         const response = options.pairReply?.() ?? Response.json(pairing, { status: 201 });
@@ -130,10 +166,10 @@ function setup(
       load: Effect.suspend(() =>
         options.loadError ? Effect.fail(options.loadError) : Effect.succeed(storedCredentials),
       ),
-      save: ({ deviceId, accessToken }) =>
+      save: (credential) =>
         Effect.gen(function* () {
           if (options.saveError) return yield* options.saveError;
-          storedCredentials = Option.some({ deviceId, accessToken });
+          storedCredentials = Option.some(credential);
         }),
       clear: Effect.sync(() => {
         storedCredentials = Option.none();
@@ -153,6 +189,7 @@ function setup(
   return {
     runLogin,
     runThroughPairing,
+    checkedAuthorizations,
     pairRequests,
     openedUrls,
     pollTimes,
@@ -162,16 +199,70 @@ function setup(
   };
 }
 
-it.effect("已有设备凭据时跳过设备配对并保留凭据", () =>
+it.effect("已有设备凭据通过校验时跳过配对并保留凭据", () =>
   Effect.gen(function* () {
-    const fixture = setup({ initialCredentials: credentials });
+    const fixture = setup({ initialCredentials: credentials, checkReply: validCredential });
 
     yield* fixture.runLogin;
 
+    assert.deepEqual(fixture.checkedAuthorizations, [`Bearer ${accessToken}`]);
     assert.deepEqual(fixture.pairRequests, []);
     assert.deepEqual(fixture.openedUrls, []);
     assertEquals(fixture.readCredentials(), Option.some(credentials));
+    assert.strictEqual(fixture.startRequestCount(), 0);
   }),
+);
+
+it.effect("设备凭据明确失效时重新配对并保存新凭据", () =>
+  Effect.gen(function* () {
+    const fixture = setup({
+      initialCredentials: previousCredentials,
+      checkReply: invalidCredential,
+      replies: [approved],
+    });
+
+    yield* fixture.runLogin;
+
+    assert.deepEqual(fixture.checkedAuthorizations, [`Bearer ${previousAccessToken}`]);
+    assert.lengthOf(fixture.pairRequests, 1);
+    assertEquals(fixture.readCredentials(), Option.some(credentials));
+    assert.strictEqual(fixture.startRequestCount(), 1);
+  }),
+);
+
+it.effect("旧凭据失效但重新配对失败时保留旧凭据", () =>
+  Effect.gen(function* () {
+    const fixture = setup({
+      initialCredentials: previousCredentials,
+      checkReply: invalidCredential,
+      pairReply: badRequest,
+    });
+
+    yield* Effect.flip(fixture.runLogin);
+
+    assert.lengthOf(fixture.pairRequests, 1);
+    assertEquals(fixture.readCredentials(), Option.some(previousCredentials));
+    assert.strictEqual(fixture.startRequestCount(), 0);
+  }),
+);
+
+it.effect.each([{ status: 401 }, { status: 503 }])(
+  "收到无法确认凭据状态的 HTTP $status 时停止登录并保留凭据",
+  ({ status }) =>
+    Effect.gen(function* () {
+      const fixture = setup({
+        initialCredentials: credentials,
+        checkReply: () => new Response(null, { status }),
+      });
+
+      const error = yield* Effect.flip(fixture.runLogin);
+
+      assert.ok(HttpClientError.isHttpClientError(error));
+      assert.strictEqual(error.response?.status, status);
+      assert.deepEqual(fixture.pairRequests, []);
+      assert.deepEqual(fixture.openedUrls, []);
+      assertEquals(fixture.readCredentials(), Option.some(credentials));
+    }),
 );
 
 it.effect("按服务端最短间隔轮询并在批准后保存设备凭据", () =>
@@ -185,6 +276,7 @@ it.effect("按服务端最短间隔轮询并在批准后保存设备凭据", () 
     yield* TestClock.adjust("21 seconds");
     yield* Fiber.join(fiber);
 
+    assert.deepEqual(fixture.checkedAuthorizations, []);
     const [firstPoll, secondPoll] = fixture.pollTimes;
     assert.lengthOf(fixture.pollTimes, 2);
     assert.isAtLeast(secondPoll - firstPoll, pairing.pollIntervalSeconds * 1_000);
@@ -305,7 +397,7 @@ it.effect("兑换请求被服务端拒绝时报告请求无效并结束轮询", 
 it.effect("兑换成功响应的设备凭据不符合契约时拒绝保存", () =>
   Effect.gen(function* () {
     const fixture = setup({
-      replies: [() => Response.json({ status: "ok", deviceId, accessToken: "invalid" })],
+      replies: [() => Response.json({ status: "ok", deviceId, userId, accessToken: "invalid" })],
     });
 
     yield* Effect.flip(fixture.runThroughPairing);

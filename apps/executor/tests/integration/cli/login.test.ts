@@ -27,6 +27,7 @@ it("rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登�
     } satisfies typeof PairResponse.Encoded;
     const credentials = {
       deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
+      userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
       accessToken: "b".repeat(64),
     } satisfies Omit<Extract<typeof TokenResponse.Encoded, { status: "ok" }>, "status">;
     const fixturePath = join(home, "pairing.json");
@@ -88,18 +89,19 @@ appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
     for (const secret of [pairing.deviceCode, credentials.accessToken]) {
       assert.isFalse((stdout + stderr).includes(secret), "命令输出不能包含配对或设备秘密");
     }
-    assert.deepEqual(await readRecords(requestLog), [
+    const pairingRequests = [
       {
         method: "POST",
-        url: `${serverUrl}/api/executor/pair`,
+        url: `${serverUrl}/api/executor/auth/pair`,
         body: { deviceName: os.hostname() },
       },
       {
         method: "POST",
-        url: `${serverUrl}/api/executor/token`,
+        url: `${serverUrl}/api/executor/auth/token`,
         body: { deviceCode: pairing.deviceCode },
       },
-    ]);
+    ];
+    assert.deepEqual(await readRecords(requestLog), pairingRequests);
     const starts = await readRecords(startLog);
     assert.lengthOf(starts, 1);
     const [{ args, credentials: credentialsAtStart }] = starts;
@@ -108,9 +110,20 @@ appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
     assert.deepInclude(credentialsAtStart, credentials);
     assert.strictEqual((await stat(credentialPath)).mode & 0o777, 0o600);
 
-    await login();
+    const secondRun = await login();
 
-    assert.lengthOf(await readRecords(requestLog), 2);
+    assert.deepEqual(await readRecords(requestLog), [
+      ...pairingRequests,
+      {
+        method: "GET",
+        url: `${serverUrl}/api/executor/auth/check`,
+        authorization: `Bearer ${credentials.accessToken}`,
+      },
+    ]);
+    assert.isFalse(
+      (secondRun.stdout + secondRun.stderr).includes(credentials.accessToken),
+      "再次登录时命令输出不能包含设备凭据",
+    );
     assert.lengthOf(await readRecords(startLog), 1);
   } finally {
     await rm(home, { recursive: true, force: true });

@@ -1,7 +1,14 @@
 import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
-import { PairRequest, PairResponse, TokenRequest, TokenResponse } from "./schemas.ts";
+import {
+  CheckResponse,
+  PairRequest,
+  PairResponse,
+  TokenRequest,
+  TokenResponse,
+} from "./schemas.ts";
 import { PairingUnavailable, RateLimited } from "./errors.ts";
 import { Seconds } from "../../shared/schemas.ts";
+import { DeviceAuth } from "../../shared/midwares.ts";
 
 export const TooManyRequests = RateLimited.pipe(
   HttpApiSchema.encodeToWithHeaders(
@@ -28,4 +35,9 @@ const token = HttpApiEndpoint.post("token", "/token", {
   error: [HttpApiError.BadRequestNoContent, PairingUnavailable, TooManyRequests],
 });
 
-export const Auth = HttpApiGroup.make("auth").add(pair, token);
+const check = HttpApiEndpoint.get("check", "/check", {
+  success: CheckResponse,
+  error: TooManyRequests,
+}).middleware(DeviceAuth);
+
+export const Auth = HttpApiGroup.make("auth").add(pair, token, check).prefix("/auth");

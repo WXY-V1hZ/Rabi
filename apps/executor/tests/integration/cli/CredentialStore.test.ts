@@ -2,6 +2,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { expect, it } from "@effect/vitest";
 import { assertEquals } from "@effect/vitest/utils";
+import { DeviceAccessToken } from "@rabi/contracts";
 import {
   Cause,
   Deferred,
@@ -14,17 +15,22 @@ import {
   Path,
   PlatformError,
   Redacted,
+  Schema,
   Sink,
 } from "effect";
-import { CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
+import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
 import { ExecutorConfig } from "@/config";
 
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
+const userId = "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e";
 const currentToken = "a".repeat(64);
 const nextToken = "b".repeat(64);
-const currentCredentials = { deviceId, accessToken: Redacted.make(currentToken) };
-const nextCredentials = { deviceId, accessToken: Redacted.make(nextToken) };
-const currentJson = JSON.stringify({ deviceId, accessToken: currentToken });
+const currentCredentialData = { deviceId, userId, accessToken: currentToken };
+const nextCredentialData = { ...currentCredentialData, accessToken: nextToken };
+const decodeCredential = Schema.decodeUnknownSync(Credential);
+const currentCredentials = decodeCredential(currentCredentialData);
+const nextCredentials = decodeCredential(nextCredentialData);
+const currentJson = JSON.stringify(currentCredentialData);
 
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -94,14 +100,22 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
 
   it.effect.each([
     { description: "JSON 损坏", content: "{" },
-    { description: "缺少 accessToken", content: JSON.stringify({ deviceId }) },
+    { description: "缺少 accessToken", content: JSON.stringify({ deviceId, userId }) },
+    {
+      description: "缺少 userId",
+      content: JSON.stringify({ deviceId, accessToken: currentToken }),
+    },
     {
       description: "deviceId 无效",
-      content: JSON.stringify({ deviceId: "invalid", accessToken: currentToken }),
+      content: JSON.stringify({ ...currentCredentialData, deviceId: "invalid" }),
     },
     {
       description: "accessToken 无效",
-      content: JSON.stringify({ deviceId, accessToken: "invalid" }),
+      content: JSON.stringify({ ...currentCredentialData, accessToken: "invalid" }),
+    },
+    {
+      description: "userId 无效",
+      content: JSON.stringify({ ...currentCredentialData, userId: "invalid" }),
     },
   ])("拒绝无效的凭据文件（$description）", ({ content }) =>
     Effect.gen(function* () {
@@ -122,10 +136,17 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
       const { credentialPath, makeStore, seedCredentials } = yield* setup;
       yield* seedCredentials;
       const store = yield* makeStore;
-
-      const error = yield* Effect.flip(
-        store.save({ deviceId, accessToken: Redacted.make("invalid") }),
+      const invalidToken = DeviceAccessToken.from.make("invalid", { disableChecks: true });
+      const invalidCredentials = Credential.make(
+        {
+          deviceId: currentCredentials.deviceId,
+          userId: currentCredentials.userId,
+          accessToken: Redacted.make(invalidToken),
+        },
+        { disableChecks: true },
       );
+
+      const error = yield* Effect.flip(store.save(invalidCredentials));
 
       expect(error).toBeInstanceOf(CredentialStoreError);
       expect(error).toMatchObject({ operation: "save", path: credentialPath });
@@ -144,7 +165,7 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
       yield* store.save(nextCredentials);
 
       const saved = yield* fs.readFileString(credentialPath);
-      expect(JSON.parse(saved)).toMatchObject({ deviceId, accessToken: nextToken });
+      expect(JSON.parse(saved)).toStrictEqual(nextCredentialData);
       expect((yield* fs.stat(credentialPath)).mode & 0o777).toBe(0o600);
       yield* checkNoStagedCredentials;
     }),

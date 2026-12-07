@@ -1,8 +1,8 @@
-import { Console, Duration, Effect, Option, Schema } from "effect";
+import { Console, Duration, Effect, Schema, Option } from "effect";
 import { ExecutorConfig } from "../config.ts";
-import { ApiClient } from "../api.ts";
+import { ApiClient, CurrentDeviceAccessToken } from "../api.ts";
 import { Browser } from "./services/Browser.ts";
-import { CredentialStore } from "./services/CredentialStore.ts";
+import { Credential, CredentialStore } from "./services/CredentialStore.ts";
 import { Daemon } from "./services/Daemon.ts";
 
 export class PairingExpired extends Schema.TaggedError<
@@ -11,15 +11,23 @@ export class PairingExpired extends Schema.TaggedError<
 >()("PairingExpired", {}) {}
 
 export const login = Effect.fn("executor.login")(function* () {
-  // TODO: 多用户使用同一个executor以及授权的撤消
+  const api = yield* ApiClient;
   const credentialStore = yield* CredentialStore;
-  const credential = yield* credentialStore.load;
-  if (Option.isSome(credential)) {
-    return yield* Console.log("已授权");
-  }
 
   const { hostname, serverUrl, authRelativeUrl } = yield* ExecutorConfig;
-  const api = yield* ApiClient;
+
+  // 检查是否已有凭据
+  const credential = yield* credentialStore.load;
+  if (Option.isSome(credential)) {
+    const device = yield* api.auth.check().pipe(
+      Effect.provideService(CurrentDeviceAccessToken, credential.value.accessToken),
+      Effect.asSome,
+      Effect.catchTag("InvalidDeviceCredential", () => Effect.succeedNone),
+    );
+    if (Option.isSome(device)) {
+      return yield* Console.log("该设备已被绑定");
+    }
+  }
 
   const pairing = yield* api.auth.pair({
     payload: {
@@ -75,7 +83,7 @@ export const login = Effect.fn("executor.login")(function* () {
     ),
   );
 
-  yield* credentialStore.save(token);
+  yield* credentialStore.save(Credential.make(token));
 
   const daemon = yield* Daemon;
   yield* daemon.start.pipe(

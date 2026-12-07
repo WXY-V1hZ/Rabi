@@ -18,13 +18,20 @@ globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   appendFileSync(
     requestLog,
-    JSON.stringify({ method: request.method, url: request.url, body: await request.json() }) + "\n",
+    JSON.stringify({
+      method: request.method,
+      url: request.url,
+      body: request.body === null ? undefined : await request.json(),
+      authorization: request.headers.get("Authorization") ?? undefined,
+    }) + "\n",
   );
   switch (request.url) {
-    case `${serverUrl}/api/executor/pair`:
+    case `${serverUrl}/api/executor/auth/pair`:
       return Response.json(pairing, { status: 201 });
-    case `${serverUrl}/api/executor/token`:
+    case `${serverUrl}/api/executor/auth/token`:
       return Response.json({ status: "ok", ...credentials });
+    case `${serverUrl}/api/executor/auth/check`:
+      return Response.json({ deviceId: credentials.deviceId, userId: credentials.userId });
     default:
       throw new Error(`Unexpected request to ${request.url}`);
   }

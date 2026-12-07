@@ -1,12 +1,13 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { ExecutorConfig } from "../../config.ts";
 import { Match } from "effect";
-import { DeviceAccessToken, DeviceId } from "@rabi/contracts";
+import { DeviceAccessToken, DeviceId, UserId } from "@rabi/contracts";
 
-class Credential extends Schema.Opaque<Credential, {}>()(
+export class Credential extends Schema.Opaque<Credential, { readonly brand: unique symbol }>()(
   Schema.Struct({
     deviceId: DeviceId,
     accessToken: DeviceAccessToken,
+    userId: UserId,
   }),
 ) {
   private static readonly json = Schema.fromJsonString(this);
