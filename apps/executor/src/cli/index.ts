@@ -23,16 +23,19 @@ const login = Command.make("login", {}, loginHandler).pipe(
   ),
 );
 
-const status = Command.make("status", {}, () => statusHandler).pipe(
+const status = Command.make("status", {}, statusHandler).pipe(
   Command.withDescription("Show device pairing, daemon, and connection status"),
+  Command.provide(Layer.mergeAll(Daemon.layer, CredentialStore.layer)),
 );
 
-const restart = Command.make("restart", {}, () => restartHandler).pipe(
+const restart = Command.make("restart", {}, restartHandler).pipe(
   Command.withDescription("Restart the Rabi daemon"),
+  Command.provide(Layer.mergeAll(Daemon.layer)),
 );
 
-const stop = Command.make("stop", {}, () => stopHandler).pipe(
+const stop = Command.make("stop", {}, stopHandler).pipe(
   Command.withDescription("Stop the Rabi daemon"),
+  Command.provide(Layer.mergeAll(Daemon.layer)),
 );
 
 export const rabi = Command.make("rabi").pipe(

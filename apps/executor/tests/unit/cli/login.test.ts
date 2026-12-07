@@ -26,7 +26,7 @@ import { ApiClient } from "@/api";
 import { login, PairingExpired } from "@/cli/login";
 import { Browser, BrowserOpenError } from "@/cli/services/Browser";
 import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
-import { Daemon, DaemonStartError } from "@/cli/services/Daemon";
+import { Daemon, DaemonError } from "@/cli/services/Daemon";
 import { ExecutorConfig } from "@/config";
 
 const serverUrl = new URL("https://rabi.example.test/gateway");
@@ -496,6 +496,8 @@ it.effect("systemctl 返回非零退出码时报告启动失败并保留设备�
 
     assertEquals(fixture.readCredentials(), Option.some(credentials));
     assert.ok(Exit.isFailure(result), "登录应报告 daemon 启动失败");
-    assert.instanceOf(Option.getOrUndefined(Cause.findErrorOption(result.cause)), DaemonStartError);
+    const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+    assert.instanceOf(error, DaemonError);
+    assert.propertyVal(error, "operation", "restart");
   }),
 );

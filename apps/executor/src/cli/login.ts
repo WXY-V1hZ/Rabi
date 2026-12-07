@@ -86,8 +86,8 @@ export const login = Effect.fn("executor.login")(function* () {
   yield* credentialStore.save(Credential.make(token));
 
   const daemon = yield* Daemon;
-  yield* daemon.start.pipe(
-    Effect.tapErrorTag("DaemonStartError", () =>
+  yield* daemon.restart.pipe(
+    Effect.tapErrorTag("DaemonError", () =>
       Console.error("设备已添加，但服务启动失败。请运行 rabi restart 重试"),
     ),
   );

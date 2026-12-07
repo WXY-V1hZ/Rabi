@@ -9,8 +9,28 @@ import { assert, it } from "vitest";
 
 const cli = fileURLToPath(new URL("../../../src/index.ts", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/pairing.mjs", import.meta.url));
+const serverUrl = "https://rabi.example.test";
+const pairing = {
+  userCode: "ABCD1234",
+  deviceCode: "a".repeat(64),
+  expiresInSeconds: 60,
+  pollIntervalSeconds: 1,
+} satisfies typeof PairResponse.Encoded;
+const credentials = {
+  deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
+  userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
+  accessToken: "b".repeat(64),
+} satisfies Omit<Extract<typeof TokenResponse.Encoded, { status: "ok" }>, "status">;
 
-it("rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登录复用凭据", async () => {
+async function withLoginFixture(
+  test: (fixture: {
+    login: () => Promise<{ code: number | null; stdout: string; stderr: string }>;
+    credentialPath: string;
+    requestLog: string;
+    startLog: string;
+  }) => Promise<void>,
+  { systemctlExitCode = 0 } = {},
+) {
   const home = await mkdtemp(join(os.tmpdir(), "rabi-login-"));
   try {
     const bin = join(home, "bin");
@@ -18,18 +38,6 @@ it("rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登�
     const startLog = join(home, "starts.jsonl");
     const credentialRelativeFilePath = "devices/credential.json";
     const credentialPath = join(home, ".rabi", credentialRelativeFilePath);
-    const serverUrl = "https://rabi.example.test";
-    const pairing = {
-      userCode: "ABCD1234",
-      deviceCode: "a".repeat(64),
-      expiresInSeconds: 60,
-      pollIntervalSeconds: 1,
-    } satisfies typeof PairResponse.Encoded;
-    const credentials = {
-      deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
-      userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
-      accessToken: "b".repeat(64),
-    } satisfies Omit<Extract<typeof TokenResponse.Encoded, { status: "ok" }>, "status">;
     const fixturePath = join(home, "pairing.json");
     await writeFile(fixturePath, JSON.stringify({ serverUrl, pairing, credentials, requestLog }));
     await mkdir(bin);
@@ -43,6 +51,7 @@ appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
   args: process.argv.slice(2),
   credentials,
 }) + "\\n");
+process.exitCode = Number(process.env.RABI_TEST_SYSTEMCTL_EXIT_CODE);
 `,
       { mode: 0o700 },
     );
@@ -65,67 +74,96 @@ appendFileSync(process.env.RABI_TEST_START_LOG, JSON.stringify({
           RABI_TEST_PAIRING_FIXTURE: fixturePath,
           RABI_TEST_CREDENTIAL_PATH: credentialPath,
           RABI_TEST_START_LOG: startLog,
+          RABI_TEST_SYSTEMCTL_EXIT_CODE: String(systemctlExitCode),
         },
         timeout: 5_000,
       });
       const [code, signal] = await once(child, "close");
-      assert.strictEqual(code, 0, signal ?? "登录命令退出失败");
+      assert.isNull(signal);
       return {
+        code,
         stdout: await readFile(stdoutPath, "utf8"),
         stderr: await readFile(stderrPath, "utf8"),
       };
     };
-    const readRecords = async (path: string) =>
-      (await readFile(path, "utf8"))
-        .trimEnd()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-
-    const { stdout, stderr } = await login();
-    assert.isTrue(
-      stdout.includes(`${serverUrl}/device/auth?userCode=${pairing.userCode}`),
-      "命令输出应包含确认链接",
-    );
-    for (const secret of [pairing.deviceCode, credentials.accessToken]) {
-      assert.isFalse((stdout + stderr).includes(secret), "命令输出不能包含配对或设备秘密");
-    }
-    const pairingRequests = [
-      {
-        method: "POST",
-        url: `${serverUrl}/api/executor/auth/pair`,
-        body: { deviceName: os.hostname() },
-      },
-      {
-        method: "POST",
-        url: `${serverUrl}/api/executor/auth/token`,
-        body: { deviceCode: pairing.deviceCode },
-      },
-    ];
-    assert.deepEqual(await readRecords(requestLog), pairingRequests);
-    const starts = await readRecords(startLog);
-    assert.lengthOf(starts, 1);
-    const [{ args, credentials: credentialsAtStart }] = starts;
-    assert.includeMembers(args, ["--user", "start", "rabi-daemon.service"]);
-    assert.isBelow(args.indexOf("start"), args.indexOf("rabi-daemon.service"));
-    assert.deepInclude(credentialsAtStart, credentials);
-    assert.strictEqual((await stat(credentialPath)).mode & 0o777, 0o600);
-
-    const secondRun = await login();
-
-    assert.deepEqual(await readRecords(requestLog), [
-      ...pairingRequests,
-      {
-        method: "GET",
-        url: `${serverUrl}/api/executor/auth/check`,
-        authorization: `Bearer ${credentials.accessToken}`,
-      },
-    ]);
-    assert.isFalse(
-      (secondRun.stdout + secondRun.stderr).includes(credentials.accessToken),
-      "再次登录时命令输出不能包含设备凭据",
-    );
-    assert.lengthOf(await readRecords(startLog), 1);
+    await test({ login, credentialPath, requestLog, startLog });
   } finally {
     await rm(home, { recursive: true, force: true });
   }
-}, 12_000);
+}
+
+const readRecords = async (path: string) =>
+  (await readFile(path, "utf8"))
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+
+it(
+  "rabi login 首次配对后用落盘的设备凭据启动 daemon，再次登录复用凭据",
+  () =>
+    withLoginFixture(async ({ login, credentialPath, requestLog, startLog }) => {
+      const { code, stdout, stderr } = await login();
+      assert.strictEqual(code, 0, stderr);
+      assert.isTrue(
+        stdout.includes(`${serverUrl}/device/auth?userCode=${pairing.userCode}`),
+        "命令输出应包含确认链接",
+      );
+      for (const secret of [pairing.deviceCode, credentials.accessToken]) {
+        assert.isFalse((stdout + stderr).includes(secret), "命令输出不能包含配对或设备秘密");
+      }
+      const pairingRequests = [
+        {
+          method: "POST",
+          url: `${serverUrl}/api/executor/auth/pair`,
+          body: { deviceName: os.hostname() },
+        },
+        {
+          method: "POST",
+          url: `${serverUrl}/api/executor/auth/token`,
+          body: { deviceCode: pairing.deviceCode },
+        },
+      ];
+      assert.deepEqual(await readRecords(requestLog), pairingRequests);
+      const starts = await readRecords(startLog);
+      assert.lengthOf(starts, 1);
+      const [{ args, credentials: credentialsAtStart }] = starts;
+      assert.includeMembers(args, ["--user", "restart", "rabi-daemon.service"]);
+      assert.isBelow(args.indexOf("restart"), args.indexOf("rabi-daemon.service"));
+      assert.deepInclude(credentialsAtStart, credentials);
+      assert.strictEqual((await stat(credentialPath)).mode & 0o777, 0o600);
+
+      const secondRun = await login();
+
+      assert.strictEqual(secondRun.code, 0, secondRun.stderr);
+      assert.deepEqual(await readRecords(requestLog), [
+        ...pairingRequests,
+        {
+          method: "GET",
+          url: `${serverUrl}/api/executor/auth/check`,
+          authorization: `Bearer ${credentials.accessToken}`,
+        },
+      ]);
+      assert.isFalse(
+        (secondRun.stdout + secondRun.stderr).includes(credentials.accessToken),
+        "再次登录时命令输出不能包含设备凭据",
+      );
+      assert.lengthOf(await readRecords(startLog), 1);
+    }),
+  12_000,
+);
+
+it(
+  "rabi login 在 daemon 启动失败后保留设备凭据并提示重试入口",
+  () =>
+    withLoginFixture(
+      async ({ login, credentialPath }) => {
+        const { code, stdout, stderr } = await login();
+
+        assert.strictEqual(code, 1);
+        assert.include(stdout + stderr, "rabi restart");
+        assert.deepEqual(JSON.parse(await readFile(credentialPath, "utf8")), credentials);
+      },
+      { systemctlExitCode: 5 },
+    ),
+  12_000,
+);
