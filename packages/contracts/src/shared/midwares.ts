@@ -29,10 +29,7 @@ const InvalidDeviceCredentialResponse = InvalidDeviceCredential.pipe(
 
 export class MissingDeviceAccessToken extends Data.TaggedError("MissingDeviceAccessToken") {}
 
-export class DeviceAuth extends HttpApiMiddleware.Service<
-  DeviceAuth,
-  { clientError: MissingDeviceAccessToken }
->()("DeviceAuth", {
+export class DeviceAuth extends HttpApiMiddleware.Service<DeviceAuth>()("DeviceAuth", {
   requiredForClient: true,
   security: { bearer: HttpApiSecurity.bearer },
   error: InvalidDeviceCredentialResponse,

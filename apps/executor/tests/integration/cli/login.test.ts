@@ -160,10 +160,10 @@ it(
   () =>
     withLoginFixture(
       async ({ login, credentialPath }) => {
-        const { code, stdout, stderr } = await login();
+        const { code, stderr } = await login();
 
         assert.strictEqual(code, 1);
-        assert.include(stdout + stderr, "rabi restart");
+        assert.include(stderr, "rabi restart");
         assert.deepEqual(JSON.parse(await readFile(credentialPath, "utf8")), credentials);
       },
       { systemctlExitCode: 5 },
@@ -176,10 +176,10 @@ it(
   () =>
     withLoginFixture(
       async ({ login, startLog }) => {
-        const { code, stdout, stderr } = await login();
+        const { code, stderr } = await login();
 
         assert.strictEqual(code, 1);
-        assert.include(stdout + stderr, "rabi login");
+        assert.include(stderr, "rabi login");
         await expect(stat(startLog)).rejects.toMatchObject({ code: "ENOENT" });
       },
       { blockCredentialSave: true },
