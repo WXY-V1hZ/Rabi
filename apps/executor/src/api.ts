@@ -3,11 +3,17 @@ import {
   DeviceAuth,
   ExecutorApi,
   MissingDeviceAccessToken,
+  type TokenRequest,
 } from "@rabi/contracts";
 import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClientError } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { ExecutorConfig } from "./config.ts";
-import { FetchHttpClient } from "effect/http";
+
+const decodeTokenResponse = HttpApiClient.decodeResponse(ExecutorApi, {
+  group: "auth",
+  endpoint: "token",
+});
 
 const CurrentDeviceAccessToken = Context.Reference<typeof DeviceAccessToken.Type | undefined>(
   "rabi/executor/CurrentDeviceAccessToken",
@@ -36,6 +42,28 @@ export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiCl
       ...client,
       auth: {
         ...client.auth,
+        token: Effect.fnUntraced(function* ({
+          payload,
+        }: {
+          readonly payload: typeof TokenRequest.Type;
+        }) {
+          const response = yield* client.auth.token({ payload, responseMode: "response-only" });
+          if (response.status === 200) {
+            // 契约解码复用已读取的响应体。
+            yield* response.arrayBuffer.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new HttpClientError.HttpClientError({
+                    reason: new HttpClientError.TransportError({
+                      request: response.request,
+                      cause,
+                    }),
+                  }),
+              ),
+            );
+          }
+          return yield* decodeTokenResponse(response);
+        }),
         check: (accessToken: typeof DeviceAccessToken.Type) =>
           client.auth.check().pipe(Effect.provideService(CurrentDeviceAccessToken, accessToken)),
       },

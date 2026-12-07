@@ -431,15 +431,23 @@ it.effect("兑换请求被服务端拒绝时报告请求无效并结束轮询", 
   }),
 );
 
-it.effect("兑换成功响应的设备凭据不符合契约时拒绝保存", () =>
+it.effect.each([
+  {
+    scenario: "JSON 无效",
+    reply: () => new Response("{", { headers: { "Content-Type": "application/json" } }),
+  },
+  {
+    scenario: "设备凭据不符合契约",
+    reply: () => Response.json({ status: "ok", deviceId, userId, accessToken: "invalid" }),
+  },
+])("兑换成功响应违反协议时结束登录 ($scenario)", ({ reply }) =>
   Effect.gen(function* () {
-    const fixture = setup({
-      replies: [() => Response.json({ status: "ok", deviceId, userId, accessToken: "invalid" })],
-    });
+    const fixture = setup({ replies: [reply, approved] });
 
     const error = yield* Effect.flip(fixture.runThroughPairing);
     assert.instanceOf(error, CliError.UserError);
     assert.instanceOf(error.cause, Schema.SchemaError);
+    assert.lengthOf(fixture.pollTimes, 1);
     assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
@@ -462,9 +470,23 @@ it.effect("服务端判定配对失效后提示重新登录并停止兑换", () 
   }),
 );
 
-it.effect("兑换响应丢失时在当前配对中重试并领取原设备凭据", () =>
+it.effect.each([
+  { scenario: "收到响应前传输失败", reply: lostResponse },
+  {
+    scenario: "成功响应体中断",
+    reply: () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error("Connection closed while reading the response body"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  },
+])("在当前配对中重试兑换并领取原设备凭据 ($scenario)", ({ reply }) =>
   Effect.gen(function* () {
-    const fixture = setup({ replies: [lostResponse, approved] });
+    const fixture = setup({ replies: [reply, approved] });
     const fiber = yield* Effect.forkChild(fixture.runLogin);
 
     yield* fixture.waitForPairing;
