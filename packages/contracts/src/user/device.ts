@@ -1,14 +1,10 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
-import { PairingUnavailable, TooManyRequests } from "../shared/errors.ts";
-import { WebSessionAuth } from "../shared/midwares.ts";
+import { PairingUnavailable } from "../shared/errors.ts";
+import { WebPairingRateLimit, WebSessionAuth } from "../shared/midwares.ts";
 import { DeviceName, UserCode } from "../shared/schemas.ts";
 
-const pairingErrors = [
-  HttpApiError.BadRequestNoContent,
-  PairingUnavailable,
-  TooManyRequests,
-] as const;
+const pairingErrors = [HttpApiError.BadRequestNoContent, PairingUnavailable] as const;
 
 const preview = HttpApiEndpoint.post("preview", "/preview", {
   payload: Schema.Struct({ userCode: UserCode }),
@@ -24,5 +20,6 @@ const approve = HttpApiEndpoint.post("approve", "/approve", {
 
 export const Device = HttpApiGroup.make("device")
   .add(preview, approve)
+  .middleware(WebPairingRateLimit)
   .middleware(WebSessionAuth)
   .prefix("/device");

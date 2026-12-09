@@ -1,5 +1,6 @@
 import { HttpApiError, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api";
 import { Context, Data, Schema } from "effect";
+import { TooManyRequests } from "./errors.ts";
 import type { UserId } from "./schemas.ts";
 
 const invalidTokenChallenge = 'Bearer error="invalid_token"';
@@ -46,3 +47,8 @@ export class WebSessionAuth extends HttpApiMiddleware.Service<
 >()("WebSessionAuth", {
   error: HttpApiError.UnauthorizedNoContent,
 }) {}
+
+export class WebPairingRateLimit extends HttpApiMiddleware.Service<
+  WebPairingRateLimit,
+  { requires: CurrentUserId }
+>()("WebPairingRateLimit", { error: TooManyRequests }) {}
