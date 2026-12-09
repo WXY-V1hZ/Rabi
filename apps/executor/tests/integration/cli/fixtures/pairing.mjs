@@ -34,7 +34,7 @@ globalThis.fetch = async (input, init) => {
       }
       return Response.json({ status: "ok", ...credentials });
     case `${serverUrl}/api/executor/auth/check`:
-      return Response.json({ deviceId: credentials.deviceId, userId: credentials.userId });
+      return Response.json({ deviceId: credentials.deviceId });
     default:
       throw new Error(`Unexpected request to ${request.url}`);
   }

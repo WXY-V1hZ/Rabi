@@ -17,7 +17,7 @@ apps/executor/
 
 ## 设备接入
 
-1. 用户运行 `rabi login`。接入新设备时，CLI 向服务端发起限时配对，取得确认用的短码和仅供 CLI 使用的兑换秘密。CLI 打印确认链接并尝试打开默认浏览器。通过 SSH 操作时，用户可在另一台设备上打开链接。
+1. 用户运行 `rabi login`。CLI 使用已有凭据的 `accessToken` 向服务端校验，成功时提示设备已绑定并结束。设备尚无本地凭据或服务端拒绝该凭据时，CLI 发起限时配对，取得确认用的短码和仅供 CLI 使用的兑换秘密。CLI 打印确认链接并尝试打开默认浏览器。通过 SSH 操作时，用户可在另一台设备上打开链接。
 2. 用户在 Web 登录并返回确认页。页面展示当前账号、设备名和短码。设备名默认可取本机 hostname，用户可在批准前修改。服务端用 `deviceId` 标识设备，同一机器上的不同操作系统账号分别登记为不同设备。
 3. CLI 按服务端给定的间隔轮询兑换。等待批准时继续轮询。发送兑换请求或读取成功响应的响应体时遇到传输错误，CLI 等待轮询间隔后重试同一配对。配对过期或失效时，CLI 提示重新登录。收到完整的成功响应后，若 JSON 或字段不符合协议，CLI 结束登录并提示检查版本。服务端在首次成功兑换时登记设备并返回凭据。
 4. CLI 保存设备凭据后请求启动 daemon。Web 从设备登记时起展示该设备，初始显示离线。若保存失败，CLI 提示运行 `rabi login`。若保存成功但启动失败，CLI 保留设备凭据，并提示运行 `rabi restart`。本地服务不存在时，提示先安装 daemon 服务。 [OAuth 设备授权流程](https://www.rfc-editor.org/rfc/rfc8628.html#section-3)
@@ -26,13 +26,13 @@ apps/executor/
 
 配对借鉴 RFC 8628 的浏览器确认和 CLI 轮询流程，使用 Rabi 的 JSON 契约。Executor 接口负责发起和兑换，用户接口负责预览和批准。 [共享契约](../packages/contracts) · [HTTP 接口划分](architecture.md#依赖关系)
 
-| 端点                            | JSON 请求体                     | 成功响应                                                                                                      |
-| ------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `POST /api/executor/auth/pair`  | `deviceName`                    | `201`，返回 `userCode`、`deviceCode`、`expiresInSeconds`、`pollIntervalSeconds`                               |
-| `POST /api/executor/auth/token` | `deviceCode`                    | `200`，待批准时返回 `status: "pending"`。成功兑换时返回 `status: "ok"`、`deviceId`、`userId` 和 `accessToken` |
-| `GET /api/executor/auth/check`  | 无，使用 Bearer 设备凭据        | `200`，返回 `deviceId` 和 `userId`                                                                            |
-| `POST /api/user/device/preview` | `userCode`                      | `200`，返回待批准配对的 `deviceName`                                                                          |
-| `POST /api/user/device/approve` | `userCode`、最终的 `deviceName` | `204`，响应体为空                                                                                             |
+| 端点                            | JSON 请求体                     | 成功响应                                                                                            |
+| ------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `POST /api/executor/auth/pair`  | `deviceName`                    | `201`，返回 `userCode`、`deviceCode`、`expiresInSeconds`、`pollIntervalSeconds`                     |
+| `POST /api/executor/auth/token` | `deviceCode`                    | `200`，待批准时返回 `status: "pending"`。成功兑换时返回 `status: "ok"`、`deviceId` 和 `accessToken` |
+| `GET /api/executor/auth/check`  | 无，使用 Bearer 设备凭据        | `200`，返回 `deviceId`                                                                              |
+| `POST /api/user/device/preview` | `userCode`                      | `200`，返回待批准配对的 `deviceName`                                                                |
+| `POST /api/user/device/approve` | `userCode`、最终的 `deviceName` | `204`，响应体为空                                                                                   |
 
 - 确认链接使用服务端地址下的 `/device/auth?userCode=…`。预览和批准均要求有效的 Web 会话。首次批准需在配对仍有效且待批准时完成，并记录批准账号与最终设备名。
 - 配对有效期内，同一账号用相同的设备名重发批准仍返回 `204`。首次兑换根据批准记录登记设备，重试已成功的兑换返回同一个 `deviceId` 和 `accessToken`。
@@ -40,16 +40,18 @@ apps/executor/
 - `deviceName` 去掉首尾空白后须为 1 至 100 个字符。配对有效期和最短轮询间隔以秒为单位，由服务端下发，默认分别为 600 秒和 5 秒。
 - 用户点击「添加设备」才提交批准。取消或关闭页面后，未批准的配对等待至过期。CLI 支持按 `Ctrl+C` 停止本地轮询。
 
-| 响应                     | 条件                                                                                           | 客户端行为                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                       | Web 提示修正输入。CLI 报告请求无效并结束命令                                     |
-| `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                     | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对          |
-| `404 PairingUnavailable` | CLI 兑换码查不到或已过期。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示重新登录。Web 提示本次配对已不可用                             |
-| `429 Too Many Requests`  | 请求限流，响应头 `Retry-After` 给出等待秒数                                                    | CLI 按该值与最短轮询间隔中的较长时间等待，只在配对仍有效时继续。Web 提示稍后重试 |
+| 响应                     | 条件                                                                                           | 客户端行为                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                       | Web 提示修正输入。CLI 报告请求无效并结束命令                                                                                               |
+| `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                     | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对                                                                    |
+| `404 PairingUnavailable` | CLI 兑换码查不到或已过期。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示重新登录。Web 提示本次配对已不可用                                                                                       |
+| `429 Too Many Requests`  | 请求限流，响应头 `Retry-After` 给出等待秒数                                                    | 轮询兑换时，CLI 按该值与最短轮询间隔中的较长时间等待，只在配对仍有效时继续。发起配对或校验凭据时，CLI 提示等待时长并退出。Web 提示稍后重试 |
 
 ## 凭据与进程
 
-服务端为每台设备随机签发独立的 `accessToken`，撤销前可复用。CLI 将设备凭据原子保存到 `~/.rabi/credential.json`，文件权限为 `0600`。daemon 以同一账号读取，缺少凭据时提示运行 `rabi login` 并退出。
+服务端为每台设备随机签发独立的 `accessToken`，撤销前可复用。CLI 将 `deviceId` 和 `accessToken` 原子保存到 `~/.rabi/credential.json`，文件权限为 `0600`。包含额外 `userId` 字段的旧文件仍可读取。凭据文件格式错误或无法读取时，`rabi login` 报错并退出。
+
+daemon 以同一账号读取设备凭据，缺少凭据时提示运行 `rabi login` 并退出。
 
 升级前通过 `RABI_CREDENTIAL_RELATIVE_FILE_PATH` 使用自定义位置的用户，可在默认位置尚无凭据时将旧文件迁移到 `~/.rabi/credential.json`，并保留 `0600` 权限，以便复用原设备记录。
 

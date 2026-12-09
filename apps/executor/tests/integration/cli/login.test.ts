@@ -18,7 +18,6 @@ const pairing = {
 } satisfies typeof PairResponse.Encoded;
 const credentials = {
   deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
-  userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
   accessToken: "b".repeat(64),
 } satisfies Omit<Extract<typeof TokenResponse.Encoded, { status: "ok" }>, "status">;
 
@@ -135,7 +134,7 @@ it(
       const [{ args, credentials: credentialsAtStart }] = starts;
       assert.includeMembers(args, ["--user", "restart", "rabi-daemon.service"]);
       assert.isBelow(args.indexOf("restart"), args.indexOf("rabi-daemon.service"));
-      assert.deepInclude(credentialsAtStart, credentials);
+      assert.deepEqual(credentialsAtStart, credentials);
       assert.strictEqual((await stat(credentialPath)).mode & 0o777, 0o600);
 
       const secondRun = await login();

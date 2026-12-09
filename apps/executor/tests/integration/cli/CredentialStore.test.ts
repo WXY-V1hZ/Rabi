@@ -22,10 +22,9 @@ import { Credential, CredentialStore, CredentialStoreError } from "@/cli/service
 import { ExecutorConfig } from "@/config";
 
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
-const userId = "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e";
 const currentToken = "a".repeat(64);
 const nextToken = "b".repeat(64);
-const currentCredentialData = { deviceId, userId, accessToken: currentToken };
+const currentCredentialData = { deviceId, accessToken: currentToken };
 const nextCredentialData = { ...currentCredentialData, accessToken: nextToken };
 const decodeCredential = Schema.decodeUnknownSync(Credential);
 const currentCredentials = decodeCredential(currentCredentialData);
@@ -99,10 +98,10 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
 
   it.effect.each([
     { description: "JSON 损坏", content: "{" },
-    { description: "缺少 accessToken", content: JSON.stringify({ deviceId, userId }) },
+    { description: "缺少 accessToken", content: JSON.stringify({ deviceId }) },
     {
-      description: "缺少 userId",
-      content: JSON.stringify({ deviceId, accessToken: currentToken }),
+      description: "缺少 deviceId",
+      content: JSON.stringify({ accessToken: currentToken }),
     },
     {
       description: "deviceId 无效",
@@ -111,10 +110,6 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
     {
       description: "accessToken 无效",
       content: JSON.stringify({ ...currentCredentialData, accessToken: "invalid" }),
-    },
-    {
-      description: "userId 无效",
-      content: JSON.stringify({ ...currentCredentialData, userId: "invalid" }),
     },
   ])("拒绝无效的凭据文件（$description）", ({ content }) =>
     Effect.gen(function* () {
@@ -139,7 +134,6 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
       const invalidCredentials = Credential.make(
         {
           deviceId: currentCredentials.deviceId,
-          userId: currentCredentials.userId,
           accessToken: Redacted.make(invalidToken),
         },
         { disableChecks: true },
@@ -153,11 +147,15 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))("设备凭据文�
     }),
   );
 
-  it.effect("读取已有凭据并替换为权限收紧的完整 JSON 文件", () =>
+  it.effect("读取含 userId 的旧凭据并保存为权限收紧的新格式", () =>
     Effect.gen(function* () {
-      const { fs, credentialPath, makeStore, seedCredentials, checkNoStagedCredentials } =
-        yield* setup;
-      yield* seedCredentials;
+      const { fs, directory, credentialPath, makeStore, checkNoStagedCredentials } = yield* setup;
+      const legacyCredential = {
+        ...currentCredentialData,
+        userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
+      };
+      yield* fs.makeDirectory(directory);
+      yield* fs.writeFileString(credentialPath, JSON.stringify(legacyCredential), { mode: 0o644 });
       const store = yield* makeStore;
       assertEquals(yield* store.load, Option.some(currentCredentials));
 

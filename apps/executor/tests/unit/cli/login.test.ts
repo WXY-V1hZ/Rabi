@@ -42,14 +42,12 @@ const pairing = {
   pollIntervalSeconds: 5,
 } satisfies typeof PairResponse.Encoded;
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
-const userId = "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e";
 const accessToken = "b".repeat(64);
 const previousAccessToken = "c".repeat(64);
 const decodeCredential = Schema.decodeUnknownSync(Credential);
-const credentials = decodeCredential({ deviceId, userId, accessToken });
+const credentials = decodeCredential({ deviceId, accessToken });
 const previousCredentials = decodeCredential({
   deviceId,
-  userId,
   accessToken: previousAccessToken,
 });
 const pending = () => Response.json({ status: "pending" } satisfies typeof TokenResponse.Encoded);
@@ -57,11 +55,9 @@ const approved = () =>
   Response.json({
     status: "ok",
     deviceId,
-    userId,
     accessToken,
   } satisfies typeof TokenResponse.Encoded);
-const validCredential = () =>
-  Response.json({ deviceId, userId } satisfies typeof CheckResponse.Encoded);
+const validCredential = () => Response.json({ deviceId } satisfies typeof CheckResponse.Encoded);
 const invalidCredential = () =>
   Response.json(
     { _tag: "InvalidDeviceCredential" },
@@ -438,7 +434,7 @@ it.effect.each([
   },
   {
     scenario: "设备凭据不符合契约",
-    reply: () => Response.json({ status: "ok", deviceId, userId, accessToken: "invalid" }),
+    reply: () => Response.json({ status: "ok", deviceId, accessToken: "invalid" }),
   },
 ])("兑换成功响应违反协议时结束登录 ($scenario)", ({ reply }) =>
   Effect.gen(function* () {

@@ -10,7 +10,6 @@ const cli = fileURLToPath(new URL("../../../src/index.ts", import.meta.url));
 const accessToken = "b".repeat(64);
 const credential = JSON.stringify({
   deviceId: "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6",
-  userId: "2a3eb26a-57c6-43a8-a1e1-d2b9331eed0e",
   accessToken,
 });
 
