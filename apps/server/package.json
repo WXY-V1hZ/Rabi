@@ -4,13 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
     "@rabi/contracts": "workspace:*",
+    "drizzle-orm": "^1.0.0-rc.6",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.11",
+    "drizzle-kit": "^1.0.0-rc.6"
   }
 }

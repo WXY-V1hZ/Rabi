@@ -12,7 +12,7 @@ Effect 4 是服务端与 Executor 的基础工具栈。其核心已在调研时�
 
 ## PostgreSQL 接入
 
-调研时，Drizzle 的原生 Effect PostgreSQL 集成使用候选版本。首版选用稳定版 Drizzle 和受支持的 PostgreSQL 驱动，沿用 Drizzle 的查询和事务能力。数据库定义和迁移由服务端负责。 [Drizzle Effect PostgreSQL 指南](https://orm.drizzle.team/docs/connect-effect-postgres) · [Drizzle PostgreSQL 驱动](https://orm.drizzle.team/docs/get-started-postgresql)
+服务端使用 `drizzle-orm/effect-postgres` 与 `@effect/sql-pg`。数据库查询和事务作为 Effect 执行，连接池由服务端进程共享。接入时该集成随 Drizzle v1 候选版提供。数据库定义和迁移由服务端负责。 [Drizzle Effect PostgreSQL 指南](https://orm.drizzle.team/docs/connect-effect-postgres) · [Drizzle v1 迁移指南](https://orm.drizzle.team/docs/upgrade-v1)
 
 ## 跨进程契约与任务恢复
 
