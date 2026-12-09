@@ -1,12 +1,19 @@
 import { Schema } from "effect";
-import { DeviceAccessToken, DeviceCode, DeviceId, Seconds } from "../../shared/schemas.ts";
+import {
+  DeviceAccessToken,
+  DeviceCode,
+  DeviceId,
+  DeviceName,
+  Seconds,
+  UserCode,
+} from "../../shared/schemas.ts";
 
 export const PairRequest = Schema.Struct({
-  deviceName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  deviceName: DeviceName,
 });
 
 export const PairResponse = Schema.Struct({
-  userCode: Schema.String.check(Schema.isPattern(/^[A-Z0-9]{8}$/)),
+  userCode: UserCode,
   deviceCode: DeviceCode,
   expiresInSeconds: Seconds,
   pollIntervalSeconds: Seconds,

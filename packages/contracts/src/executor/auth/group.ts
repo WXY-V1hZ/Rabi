@@ -6,22 +6,8 @@ import {
   TokenRequest,
   TokenResponse,
 } from "./schemas.ts";
-import { PairingUnavailable, RateLimited } from "./errors.ts";
-import { Seconds } from "../../shared/schemas.ts";
+import { PairingUnavailable, TooManyRequests } from "../../shared/errors.ts";
 import { DeviceAuth } from "../../shared/midwares.ts";
-
-export const TooManyRequests = RateLimited.pipe(
-  HttpApiSchema.encodeToWithHeaders(
-    { body: HttpApiSchema.Empty(429), headers: { "retry-after": Seconds } },
-    {
-      decode: ({ headers }) => new RateLimited({ retryAfterSeconds: headers["retry-after"] }),
-      encode: ({ retryAfterSeconds }) => ({
-        body: undefined,
-        headers: { "retry-after": retryAfterSeconds },
-      }),
-    },
-  ),
-);
 
 const pair = HttpApiEndpoint.post("pair", "/pair", {
   payload: PairRequest,

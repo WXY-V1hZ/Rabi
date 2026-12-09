@@ -1,5 +1,6 @@
-import { HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api";
-import { Data, Schema } from "effect";
+import { HttpApiError, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api";
+import { Context, Data, Schema } from "effect";
+import type { UserId } from "./schemas.ts";
 
 const invalidTokenChallenge = 'Bearer error="invalid_token"';
 
@@ -33,4 +34,15 @@ export class DeviceAuth extends HttpApiMiddleware.Service<DeviceAuth>()("DeviceA
   requiredForClient: true,
   security: { bearer: HttpApiSecurity.bearer },
   error: InvalidDeviceCredentialResponse,
+}) {}
+
+export class CurrentUserId extends Context.Service<CurrentUserId, typeof UserId.Type>()(
+  "CurrentUserId",
+) {}
+
+export class WebSessionAuth extends HttpApiMiddleware.Service<
+  WebSessionAuth,
+  { provides: CurrentUserId }
+>()("WebSessionAuth", {
+  error: HttpApiError.UnauthorizedNoContent,
 }) {}

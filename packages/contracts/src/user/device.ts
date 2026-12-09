@@ -1,6 +1,28 @@
-import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { Schema } from "effect";
+import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+import { PairingUnavailable, TooManyRequests } from "../shared/errors.ts";
+import { WebSessionAuth } from "../shared/midwares.ts";
+import { DeviceName, UserCode } from "../shared/schemas.ts";
 
-const preview = HttpApiEndpoint.post("preview", "/preview", {});
-const approve = HttpApiEndpoint.post("approve", "/approve", {});
+const pairingErrors = [
+  HttpApiError.BadRequestNoContent,
+  PairingUnavailable,
+  TooManyRequests,
+] as const;
 
-export const Device = HttpApiGroup.make("device").add(preview, approve).prefix("/device");
+const preview = HttpApiEndpoint.post("preview", "/preview", {
+  payload: Schema.Struct({ userCode: UserCode }),
+  success: Schema.Struct({ deviceName: DeviceName }),
+  error: pairingErrors,
+});
+
+const approve = HttpApiEndpoint.post("approve", "/approve", {
+  payload: Schema.Struct({ userCode: UserCode, deviceName: DeviceName }),
+  success: HttpApiSchema.NoContent,
+  error: pairingErrors,
+});
+
+export const Device = HttpApiGroup.make("device")
+  .add(preview, approve)
+  .middleware(WebSessionAuth)
+  .prefix("/device");
