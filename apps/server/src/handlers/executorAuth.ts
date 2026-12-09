@@ -7,6 +7,6 @@ const notImplemented = () => Effect.succeed(HttpServerResponse.empty({ status: 5
 
 const DeviceAuthLayer = Layer.succeed(DeviceAuth, { bearer: notImplemented });
 
-export const ExecutorAuthHandlers = HttpApiBuilder.group(RabiApi, "auth", (handlers) =>
+export const ExecutorAuthHandlers = HttpApiBuilder.group(RabiApi, "executorAuth", (handlers) =>
   handlers.handleAll({ pair: notImplemented, token: notImplemented, check: notImplemented }),
 ).pipe(Layer.provide(DeviceAuthLayer));

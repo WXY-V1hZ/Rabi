@@ -1,17 +1,17 @@
 import {
   DeviceAccessToken,
   DeviceAuth,
-  ExecutorApi,
   MissingDeviceAccessToken,
+  RabiApi,
   type TokenRequest,
 } from "@rabi/contracts";
 import { Context, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpClientError } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { ExecutorConfig } from "./config.ts";
 
-const decodeTokenResponse = HttpApiClient.decodeResponse(ExecutorApi, {
-  group: "auth",
+const decodeTokenResponse = HttpApiClient.decodeResponse(RabiApi, {
+  group: "executorAuth",
   endpoint: "token",
 });
 
@@ -35,19 +35,20 @@ const DeviceAuthClient = HttpApiMiddleware.layerClientSecurity(
 export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiClient", {
   make: Effect.gen(function* () {
     const { serverUrl } = yield* ExecutorConfig;
-    const client = yield* HttpApiClient.make(ExecutorApi, { baseUrl: serverUrl }).pipe(
-      Effect.provide(DeviceAuthClient),
-    );
+    const auth = yield* HttpApiClient.group(RabiApi, {
+      group: "executorAuth",
+      httpClient: yield* HttpClient.HttpClient,
+      baseUrl: serverUrl,
+    }).pipe(Effect.provide(DeviceAuthClient));
     return {
-      ...client,
       auth: {
-        ...client.auth,
+        ...auth,
         token: Effect.fnUntraced(function* ({
           payload,
         }: {
           readonly payload: typeof TokenRequest.Type;
         }) {
-          const response = yield* client.auth.token({ payload, responseMode: "response-only" });
+          const response = yield* auth.token({ payload, responseMode: "response-only" });
           if (response.status === 200) {
             // 契约解码复用已读取的响应体。
             yield* response.arrayBuffer.pipe(
@@ -65,7 +66,7 @@ export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiCl
           return yield* decodeTokenResponse(response);
         }),
         check: (accessToken: typeof DeviceAccessToken.Type) =>
-          client.auth.check().pipe(Effect.provideService(CurrentDeviceAccessToken, accessToken)),
+          auth.check().pipe(Effect.provideService(CurrentDeviceAccessToken, accessToken)),
       },
     };
   }),

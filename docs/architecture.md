@@ -36,7 +36,7 @@ docs/
 
 服务端在 `handlers/` 中实现 HTTP 接口。每个文件对应一个 `HttpApiGroup`，文件名与组标识一致。简单流程可以直接在 handler 中处理，包括数据库读写、业务判断和响应构造。
 
-Web 和 Executor 分别通过各自的网络接口与服务端通信。浏览器侧 HTTP 接口归 `/api/user`，Executor 的接入接口归 `/api/executor`。共享包记录跨进程契约，服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
+共享包通过 `RabiApi` 定义 Web 和 Executor 的 HTTP 契约。浏览器侧接口使用 `/api/user` 前缀，Executor 的接入接口使用 `/api/executor` 前缀。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
 
 Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](executor.md#连接与在线状态)
 

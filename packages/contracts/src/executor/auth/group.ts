@@ -26,4 +26,6 @@ const check = HttpApiEndpoint.get("check", "/check", {
   error: TooManyRequests,
 }).middleware(DeviceAuth);
 
-export const Auth = HttpApiGroup.make("auth").add(pair, token, check).prefix("/auth");
+export const ExecutorAuth = HttpApiGroup.make("executorAuth")
+  .add(pair, token, check)
+  .prefix("/auth");

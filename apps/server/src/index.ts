@@ -13,7 +13,7 @@ import {
   WebPairingRateLimitLayer,
   WebSessionAuthPlaceholder,
 } from "./handlers/device.ts";
-import { ExecutorAuthHandlers } from "./handlers/auth.ts";
+import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide([DeviceHandlers, ExecutorAuthHandlers]),
