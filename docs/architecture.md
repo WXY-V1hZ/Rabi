@@ -10,10 +10,8 @@ Rabi 在云端保存任务状态并推进 Agent Loop，在用户授权的设备�
 apps/
   server/
     src/
-      task/
-      device/
+      handlers/
       harness/
-      http/
       db/
     drizzle/
   web/
@@ -29,12 +27,14 @@ vendor/
 docs/
 ```
 
-- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`task` 管理任务和聊天，`device` 管理设备接入、工作区授权和执行请求，`harness` 推进 Agent Loop，`http` 提供接入接口，`db` 和 `drizzle` 分别负责持久化与数据库迁移。
+- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`harness` 推进 Agent Loop，`db` 和 `drizzle` 分别维护数据库连接与表定义、数据库迁移。
 - `apps/web` 使用 React 和 Vite，提供聊天、任务进度和设备管理界面。
 - `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
 
 ## 依赖关系
+
+服务端在 `handlers/` 中实现 HTTP 接口。每个文件对应一个 `HttpApiGroup`，文件名与组标识一致。简单流程可以直接在 handler 中处理，包括数据库读写、业务判断和响应构造。
 
 Web 和 Executor 分别通过各自的网络接口与服务端通信。浏览器侧 HTTP 接口归 `/api/user`，Executor 的接入接口归 `/api/executor`。共享包记录跨进程契约，服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
 

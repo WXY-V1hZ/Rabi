@@ -8,9 +8,12 @@ import { HttpApiBuilder } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
 import { ServerConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
-import { ExecutorAuthHandlers } from "./http/executor/auth.ts";
-import { DeviceHandlers, WebSessionAuthPlaceholder } from "./http/user/device.ts";
-import { WebPairingRateLimitLayer } from "./http/user/pairing-rate-limit.ts";
+import {
+  DeviceHandlers,
+  WebPairingRateLimitLayer,
+  WebSessionAuthPlaceholder,
+} from "./handlers/device.ts";
+import { ExecutorAuthHandlers } from "./handlers/auth.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide([DeviceHandlers, ExecutorAuthHandlers]),
@@ -18,9 +21,11 @@ const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide(RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))),
   HttpRouter.provideRequest(Db.layer),
 );
+
 const NodeHttpServerLayer = Layer.unwrap(
   Effect.map(ServerConfig, ({ port }) => NodeHttpServer.layer(createServer, { port })),
 );
+
 const HttpServerLive = HttpRouter.serve(ApiRoutes).pipe(
   Layer.provide(NodeHttpServerLayer),
   Layer.provide(ServerConfig.layer),
