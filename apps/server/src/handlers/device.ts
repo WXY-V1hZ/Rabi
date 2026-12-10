@@ -53,12 +53,12 @@ export const DeviceHandlers = HttpApiBuilder.group(RabiApi, "device", (handlers)
     preview: Effect.fnUntraced(function* ({ payload }) {
       const db = yield* Db;
       const [pairing] = yield* db
-        .select({ deviceName: devicePairings.requestedDeviceName })
+        .select({ deviceName: devicePairings.deviceName })
         .from(devicePairings)
         .where(
           and(
             eq(devicePairings.userCode, payload.userCode),
-            isNull(devicePairings.approvedAt),
+            isNull(devicePairings.approvedUserId),
             gt(devicePairings.expiresAt, sql`now()`),
           ),
         )

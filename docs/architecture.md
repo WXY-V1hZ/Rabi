@@ -13,7 +13,6 @@ apps/
       handlers/
       harness/
       db/
-    drizzle/
   web/
   executor/
 packages/
@@ -27,10 +26,21 @@ vendor/
 docs/
 ```
 
-- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`harness` 推进 Agent Loop，`db` 和 `drizzle` 分别维护数据库连接与表定义、数据库迁移。
+- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`harness` 推进 Agent Loop，`db` 维护数据库连接与表定义。
 - `apps/web` 使用 React 和 Vite，提供聊天、任务进度和设备管理界面。
 - `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
+
+## 本地数据库
+
+本地开发初始化和更新表结构统一使用 `drizzle-kit push`，将当前表定义直接应用到 PostgreSQL。在仓库根目录启动数据库，等 PostgreSQL 就绪后执行第二条命令。以下以 Podman 为例。 [Compose 配置](../compose.yml)
+
+```bash
+podman compose up -d postgres
+pnpm db:push
+```
+
+默认连接本地 `127.0.0.1:5432` 上的 `rabi` 数据库。自定义连接时设置 `DATABASE_URL`。如需先查看会执行哪些 SQL，运行 `pnpm db:push --explain`。旧表或旧数据与当前设计不兼容时，重建本地开发库后再执行 `pnpm db:push`。 [初始开发协作规则](../AGENTS.md#协作规则)
 
 ## 依赖关系
 

@@ -6,6 +6,7 @@
     "test": "pnpm -r --no-bail run test",
     "typecheck": "pnpm -r --no-bail run typecheck",
     "prepare": "husky && effect-tsgo patch --oxlint",
+    "db:push": "pnpm --filter @rabi/server drizzle-kit push",
     "fmt": "oxfmt",
     "lint": "oxlint"
   },
