@@ -2,23 +2,23 @@
 
 ## 当前范围
 
-本次设计覆盖 PostgreSQL 中设备配对的发起、预览、批准和兑换，并为设备凭据校验提供持久数据。设备归属由批准请求的 Web 会话提供，设备管理与 Web 会话存储各有独立的设计范围。 [配对 HTTP 契约](executor.md#配对-http-契约)
+本次设计覆盖 PostgreSQL 中设备配对的发起、预览、批准和兑换，并为设备凭据校验提供持久数据。设备归属由批准请求的 Web 会话提供。 [配对 HTTP 契约](executor.md#配对-http-契约) · [Web 登录与会话](web-auth-db.md)
 
 设备配对数据库以空库初始化为基线，直接按当前表结构建表。 [本地数据库](architecture.md#本地数据库) · [初始开发协作规则](../AGENTS.md#协作规则)
 
 ## 表结构
 
-两张表均不设置显式数据库默认值。服务端在相应操作中写入字段，配对发起时批准用户为空。用户 ID 列保存 Web 会话提供的 UUID，账号外键待账号存储设计时确定。
+两张表均不设置显式数据库默认值。服务端在相应操作中写入字段，配对发起时批准用户为空。两张表的账号外键均引用 `users.id`，删除规则为 `NO ACTION`。 [Rabi 账号表](web-auth-db.md#rabi-账号-users)
 
 ### 配对 `device_pairings`
 
-| 字段                 | PostgreSQL 类型 | 可空 | 值的来源与用途                                                        |
-| -------------------- | --------------- | ---- | --------------------------------------------------------------------- |
-| `user_code`          | `varchar(8)`    | 否   | `pair` 随机生成。浏览器凭此预览和批准。                               |
-| `device_code_digest` | `bytea`         | 是   | `pair` 写入兑换码摘要，`token` 成功时清空。                           |
-| `device_name`        | `varchar(100)`  | 否   | `pair` 写入 CLI 提交的设备名。首次 `approve` 更新为用户确认的设备名。 |
-| `expires_at`         | `timestamptz`   | 否   | `pair` 根据数据库当前时间和配置的有效期计算。                         |
-| `approved_user_id`   | `uuid`          | 是   | `approve` 写入当前会话的 `UserId`，供 `token` 确定归属。              |
+| 字段                 | PostgreSQL 类型 | 可空 | 值的来源与用途                                                                |
+| -------------------- | --------------- | ---- | ----------------------------------------------------------------------------- |
+| `user_code`          | `varchar(8)`    | 否   | `pair` 随机生成。浏览器凭此预览和批准。                                       |
+| `device_code_digest` | `bytea`         | 是   | `pair` 写入兑换码摘要，`token` 成功时清空。                                   |
+| `device_name`        | `varchar(100)`  | 否   | `pair` 写入 CLI 提交的设备名。首次 `approve` 更新为用户确认的设备名。         |
+| `expires_at`         | `timestamptz`   | 否   | `pair` 根据数据库当前时间和配置的有效期计算。                                 |
+| `approved_user_id`   | `uuid`          | 是   | `approve` 写入当前会话的 `UserId`，供 `token` 确定归属。外键引用 `users.id`。 |
 
 - 主键为 `user_code`，用格式约束限定八位大写字母或数字。`device_code_digest` 的非空值必须唯一且恰好 32 字节。
 - `device_name` 必须是非空字符串。首次批准在同一次写入中设置批准用户并更新设备名。只有已批准的配对可以清空兑换码摘要。
@@ -39,7 +39,7 @@
 | 字段                  | PostgreSQL 类型 | 可空 | 值的来源与用途                                          |
 | --------------------- | --------------- | ---- | ------------------------------------------------------- |
 | `id`                  | `uuid`          | 否   | `token` 生成 UUID v4，作为设备身份。                    |
-| `user_id`             | `uuid`          | 否   | `token` 从配对的批准用户复制。                          |
+| `user_id`             | `uuid`          | 否   | `token` 从配对的批准用户复制。外键引用 `users.id`。     |
 | `name`                | `varchar(100)`  | 否   | `token` 从配对的批准设备名复制。                        |
 | `registered_at`       | `timestamptz`   | 否   | `token` 写入登记时的数据库时间，供 Web 为同名设备编号。 |
 | `access_token_digest` | `bytea`         | 否   | `token` 写入设备凭据摘要，供凭据校验查找设备。          |
