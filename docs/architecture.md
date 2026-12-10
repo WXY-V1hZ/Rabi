@@ -48,7 +48,7 @@ pnpm db:push
 
 共享包通过 `RabiApi` 定义 Web 和 Executor 的 HTTP 契约。浏览器侧接口使用 `/api/user` 前缀，Executor 的接入接口使用 `/api/executor` 前缀。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
 
-Web 页面、登录回调和浏览器侧 API 对外使用同一来源。Web 登录先接入 GitHub OAuth。GitHub access token 仅用于在登录回调中确认身份。Rabi 按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [Web 登录与会话](web-auth-db.md) · [设备接入流程](executor.md#设备接入)
+Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务端通过 GitHub OAuth 提供 Web 登录，用 GitHub access token 在回调中确认身份，按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [登录配置](web-auth-db.md#配置) · [Web 认证契约](web-auth-db.md#http-契约) · [设备接入流程](executor.md#设备接入)
 
 Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。服务端处理需要登录的请求时验证会话，再确定当前 Rabi 账号。有效会话在每次用于验证这类请求后，从该次使用时间起续期七天。连续七天未使用该会话后，用户需要重新登录。
 

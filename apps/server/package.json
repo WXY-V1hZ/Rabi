@@ -7,6 +7,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "test:integration": "vitest run tests/integration --silent=passed-only",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -14,10 +15,12 @@
     "@effect/sql-pg": "catalog:",
     "@rabi/contracts": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "oauth4webapi": "^3.8.9"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "drizzle-kit": "^1.0.0-rc.6"
+    "drizzle-kit": "^1.0.0-rc.6",
+    "vitest": "^5.1.2"
   }
 }

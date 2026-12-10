@@ -1,4 +1,4 @@
-import { Config, Context, Duration, Layer, Redacted, Schema } from "effect";
+import { Config, Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 
@@ -16,6 +16,42 @@ export class ServerConfig extends Context.Service<ServerConfig>()("rabi/server/C
       ),
     }),
   }),
+}) {
+  static readonly layer = Layer.effect(this, this.make);
+}
+
+export class WebAuthConfig extends Context.Service<WebAuthConfig>()("rabi/server/WebAuthConfig", {
+  make: Config.all({
+    origin: Config.URL("RABI_WEB_ORIGIN").pipe(
+      Config.withDefault(new URL("http://localhost:3000")),
+    ),
+    environment: Config.String("NODE_ENV").pipe(Config.withDefault("development")),
+    github: Config.option(
+      Config.all({
+        clientId: Config.schema(Schema.NonEmptyString, "RABI_GITHUB_CLIENT_ID"),
+        clientSecret: Config.schema(
+          Schema.RedactedFromValue(Schema.NonEmptyString),
+          "RABI_GITHUB_CLIENT_SECRET",
+        ),
+      }),
+    ),
+  }).pipe(
+    Effect.flatMap(({ origin, environment, github }) => {
+      const secureCookies = origin.protocol === "https:";
+      const localHttp =
+        environment !== "production" &&
+        origin.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+      if (origin.href !== `${origin.origin}/` || (!secureCookies && !localHttp)) {
+        return Effect.die(
+          new Error(
+            "RABI_WEB_ORIGIN must be an HTTPS origin (HTTP is allowed for local development)",
+          ),
+        );
+      }
+      return Effect.succeed({ origin, github, secureCookies });
+    }),
+  ),
 }) {
   static readonly layer = Layer.effect(this, this.make);
 }

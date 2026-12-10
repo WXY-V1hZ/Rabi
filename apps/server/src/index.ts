@@ -3,20 +3,22 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { RabiApi } from "@rabi/contracts";
 import { Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
-import { ServerConfig } from "./config.ts";
+import { ServerConfig, WebAuthConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
 import { DeviceHandlers } from "./handlers/device.ts";
 import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
-import { WebPairingRateLimitLayer, WebSessionAuthPlaceholder } from "./midwares.ts";
+import { WebAuthHandlers } from "./handlers/webAuth.ts";
+import { WebPairingRateLimitLayer, WebSessionAuthLayer } from "./midwares.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
-  Layer.provide([DeviceHandlers, ExecutorAuthHandlers]),
-  Layer.provide([WebSessionAuthPlaceholder, WebPairingRateLimitLayer]),
+  Layer.provide([DeviceHandlers, ExecutorAuthHandlers, WebAuthHandlers]),
+  Layer.provide([WebSessionAuthLayer, WebPairingRateLimitLayer]),
   Layer.provide(RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))),
-  HttpRouter.provideRequest(Db.layer),
+  HttpRouter.provideRequest(Layer.mergeAll(Db.layer, WebAuthConfig.layer, FetchHttpClient.layer)),
+  Layer.provide([Db.layer, WebAuthConfig.layer]),
 );
 
 const NodeHttpServerLayer = Layer.unwrap(

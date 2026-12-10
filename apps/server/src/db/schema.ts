@@ -45,7 +45,7 @@ export const oauthIdentities = pgTable(
       .$type<typeof UserId.Type>()
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    providerLogin: text("provider_login").notNull(),
+    providerUsername: text("provider_username").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.provider, table.providerUserId] }),
