@@ -1,5 +1,5 @@
 import { HttpApi } from "effect/http-api";
-import { ExecutorAuth } from "./executor/auth/group.ts";
+import { ExecutorAuth } from "./executor/index.ts";
 import { Device } from "./user/device.ts";
 
 export * from "./executor/index.ts";
