@@ -8,12 +8,9 @@ import { HttpApiBuilder } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
 import { ServerConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
-import {
-  DeviceHandlers,
-  WebPairingRateLimitLayer,
-  WebSessionAuthPlaceholder,
-} from "./handlers/device.ts";
+import { DeviceHandlers } from "./handlers/device.ts";
 import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
+import { WebPairingRateLimitLayer, WebSessionAuthPlaceholder } from "./midwares.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide([DeviceHandlers, ExecutorAuthHandlers]),
