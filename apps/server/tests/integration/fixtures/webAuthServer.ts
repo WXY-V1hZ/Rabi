@@ -1,5 +1,15 @@
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { text } from "node:stream/consumers";
+import { Effect, Layer, Redacted } from "effect";
+import { ServerConfig } from "../../../src/config.ts";
+import { HttpServerLive } from "../../../src/index.ts";
+
+const [originArg] = process.argv.slice(2);
+assert.ok(originArg);
+const origin = new URL(originArg);
+const databaseUrl = Redacted.make(await text(process.stdin));
 
 globalThis.fetch = async (input, options) => {
   const request = new Request(input, options);
@@ -10,10 +20,7 @@ globalThis.fetch = async (input, options) => {
     assert.equal(form.get("grant_type"), "authorization_code");
     assert.equal(form.get("client_id"), "test-client");
     assert.equal(form.get("client_secret"), "test-secret");
-    assert.equal(
-      form.get("redirect_uri"),
-      `${process.env.RABI_WEB_ORIGIN}/api/user/auth/github/callback`,
-    );
+    assert.equal(form.get("redirect_uri"), new URL("/api/user/auth/github/callback", origin).href);
     const verifier = form.get("code_verifier");
     assert.ok(verifier && /^[A-Za-z0-9_-]{43}$/.test(verifier));
 
@@ -34,3 +41,17 @@ globalThis.fetch = async (input, options) => {
 
   throw new Error("Unexpected outbound request in the Web authentication integration test");
 };
+
+const config = Layer.effect(
+  ServerConfig,
+  ServerConfig.make.pipe(
+    Effect.map((defaults) => ({
+      ...defaults,
+      port: Number(origin.port),
+      databaseUrl,
+      webAuth: { ...defaults.webAuth, origin },
+    })),
+  ),
+);
+
+NodeRuntime.runMain(Layer.launch(HttpServerLive.pipe(Layer.provide(config))));

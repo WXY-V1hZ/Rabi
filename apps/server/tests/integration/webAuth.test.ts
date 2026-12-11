@@ -1,15 +1,15 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { pushSchema } from "drizzle-kit/api-postgres";
+import { drizzle } from "drizzle-orm/postgres";
 import { createPool } from "drizzle-orm/postgres/client";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
+import * as schema from "../../src/db/schema.ts";
 
-const serverRoot = new URL("../../", import.meta.url);
-const serverEntry = fileURLToPath(new URL("src/index.ts", serverRoot));
-const githubFixture = new URL("./fixtures/github.ts", import.meta.url).href;
+const serverFixture = fileURLToPath(new URL("./fixtures/webAuthServer.ts", import.meta.url));
 const authPath = "/api/user/auth";
 
 async function openTestServer(
@@ -29,6 +29,11 @@ async function openTestServer(
   });
   dbUrl.pathname = `/${database}`;
 
+  const db = createPool(dbUrl.href);
+  onCleanup(() => db.end());
+  const { apply } = await pushSchema(schema, drizzle({ client: db }));
+  await apply();
+
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -38,25 +43,11 @@ async function openTestServer(
   const origin = `http://127.0.0.1:${address.port}`;
   const env = {
     ...process.env,
-    NODE_ENV: "test",
-    DATABASE_URL: dbUrl.href,
-    RABI_SERVER_PORT: String(address.port),
-    RABI_WEB_ORIGIN: origin,
     RABI_GITHUB_CLIENT_ID: githubConfigured ? "test-client" : undefined,
     RABI_GITHUB_CLIENT_SECRET: githubConfigured ? "test-secret" : undefined,
   };
-  // Exercise database setup with production settings and no configured Web origin.
-  await promisify(execFile)("pnpm", ["db:push", "--output", "json"], {
-    cwd: serverRoot,
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      DATABASE_URL: dbUrl.href,
-      RABI_WEB_ORIGIN: undefined,
-    },
-  });
-
-  const child = spawn(process.execPath, ["--import", githubFixture, serverEntry], { env });
+  const child = spawn(process.execPath, [serverFixture, origin], { env });
+  child.stdin.end(dbUrl.href);
   const closed = once(child, "close");
   onCleanup(async () => {
     child.kill();
@@ -84,8 +75,6 @@ async function openTestServer(
     throw new Error(`Server did not start for the Web authentication tests\n${logs}`, { cause });
   }
 
-  const db = createPool(dbUrl.href);
-  onCleanup(() => db.end());
   return { origin, request, db };
 }
 

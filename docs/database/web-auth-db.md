@@ -4,7 +4,9 @@ Rabi 在 PostgreSQL 中保存账号、登录尝试和 Web 会话。每个 Rabi �
 
 ## 配置
 
-服务端启动时从环境变量读取 Web 认证配置。GitHub 登录需要同时配置 `RABI_GITHUB_CLIENT_ID` 和 `RABI_GITHUB_CLIENT_SECRET`。用 `RABI_WEB_ORIGIN` 指定 Web 页面和浏览器 API 的公共来源，填写协议和主机，可附端口。默认值为 `http://localhost:3000`，适用于本地开发。生产环境须配置 HTTPS 来源。在 GitHub OAuth App 中登记同一来源下的 `/api/user/auth/github/callback`。
+GitHub 登录需要同时配置 `RABI_GITHUB_CLIENT_ID` 和 `RABI_GITHUB_CLIENT_SECRET`。把两项凭据写入仓库根目录的 `.env`，在根目录运行 `node --env-file=.env apps/server/src/index.ts` 启动服务端。
+
+本地 Web 来源固定为 `http://localhost:3000`，在 GitHub OAuth App 中登记 `http://localhost:3000/api/user/auth/github/callback`。另开终端运行 `pnpm --filter @rabi/web dev`。Web 开发服务器将 `/api` 请求代理到 `127.0.0.1:3001`。部署时，在服务端固定配置中设置 HTTPS 公共来源，并在 GitHub 中登记该来源下的相同回调路径。 [本地数据库](../architecture.md#本地数据库)
 
 ## Web 登录
 

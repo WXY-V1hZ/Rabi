@@ -58,7 +58,7 @@ podman-compose up -d
 pnpm db:push
 ```
 
-数据库命令只读取连接配置，默认连接本地 `127.0.0.1:5432` 上的 `rabi` 数据库。自定义连接时设置 `DATABASE_URL`。如需先查看会执行哪些 SQL，运行 `pnpm db:push --explain`。旧表或旧数据与当前设计不兼容时，重建本地开发库后再执行 `pnpm db:push`。 [初始开发协作规则](../AGENTS.md#协作规则)
+数据库命令和服务端共用固定连接配置，连接本地 `127.0.0.1:5432` 上的 `rabi` 数据库。如需先查看会执行哪些 SQL，运行 `pnpm db:push --explain`。旧表或旧数据与当前设计不兼容时，重建本地开发库后再执行 `pnpm db:push`。 [初始开发协作规则](../AGENTS.md#协作规则)
 
 ## 依赖关系
 

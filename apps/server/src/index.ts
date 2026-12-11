@@ -18,9 +18,8 @@ const NodeHttpServerLayer = Layer.unwrap(
   Effect.map(ServerConfig, ({ port }) => NodeHttpServer.layer(createServer, { port })),
 );
 
-const HttpServerLive = HttpRouter.serve(ApiRoutes).pipe(
-  Layer.provide(NodeHttpServerLayer),
-  Layer.provide(ServerConfig.layer),
-);
+export const HttpServerLive = HttpRouter.serve(ApiRoutes).pipe(Layer.provide(NodeHttpServerLayer));
 
-NodeRuntime.runMain(Layer.launch(HttpServerLive));
+if (import.meta.main) {
+  NodeRuntime.runMain(Layer.launch(HttpServerLive.pipe(Layer.provide(ServerConfig.layer))));
+}

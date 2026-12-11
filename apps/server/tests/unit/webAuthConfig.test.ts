@@ -1,26 +1,27 @@
-import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { assert, expect, it } from "vitest";
 import { ServerConfig } from "../../src/config.ts";
 
 const loadConfig = (env: Record<string, string> = {}) =>
   ServerConfig.pipe(
-    Effect.map(({ webAuth }) => webAuth),
     Effect.provide(
       ServerConfig.layer.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
     ),
   );
 
-it("本地默认来源允许 HTTP，缺少 GitHub 凭据时关闭登录", async () => {
-  const config = await Effect.runPromise(loadConfig());
+it("缺少 GitHub 凭据时关闭登录", async () => {
+  const { webAuth } = await Effect.runPromise(loadConfig());
 
-  expect(config.origin.origin).toBe("http://localhost:3000");
-  expect(config.secureCookies).toBe(false);
-  expect(Option.isNone(config.github)).toBe(true);
+  expect(Option.isNone(webAuth.github)).toBe(true);
 });
 
-it("生产环境使用 HTTPS Cookie，并加载脱敏的 GitHub 凭据", async () => {
+it("从环境加载脱敏的 GitHub 凭据，并使用固定的 Server 配置", async () => {
   const config = await Effect.runPromise(
     loadConfig({
+      RABI_SERVER_PORT: "9000",
+      DATABASE_URL: "postgres://ignored.example.test/ignored",
+      RABI_PAIRING_RATE_LIMIT: "2",
+      RABI_PAIRING_RATE_WINDOW_SECONDS: "3",
       NODE_ENV: "production",
       RABI_WEB_ORIGIN: "https://rabi.example.test",
       RABI_GITHUB_CLIENT_ID: "test-client",
@@ -28,32 +29,25 @@ it("生产环境使用 HTTPS Cookie，并加载脱敏的 GitHub 凭据", async (
     }),
   );
 
-  expect(config.origin.origin).toBe("https://rabi.example.test");
-  expect(config.secureCookies).toBe(true);
-  assert.ok(Option.isSome(config.github));
-  expect(config.github.value.clientId).toBe("test-client");
-  expect(Redacted.isRedacted(config.github.value.clientSecret)).toBe(true);
-  expect(Redacted.value(config.github.value.clientSecret)).toBe("test-secret");
+  expect(config.port).toBe(3001);
+  expect(Redacted.value(config.databaseUrl)).toBe("postgres://rabi:rabi_dev@127.0.0.1:5432/rabi");
+  expect(config.pairingRateLimit.limit).toBe(10);
+  expect(Duration.toSeconds(config.pairingRateLimit.window)).toBe(60);
+
+  const { webAuth } = config;
+  expect(webAuth.origin.origin).toBe("http://localhost:3000");
+  expect(webAuth.secureCookies).toBe(false);
+  assert.ok(Option.isSome(webAuth.github));
+  expect(webAuth.github.value.clientId).toBe("test-client");
+  expect(Redacted.isRedacted(webAuth.github.value.clientSecret)).toBe(true);
+  expect(Redacted.value(webAuth.github.value.clientSecret)).toBe("test-secret");
 });
 
 it.each(["RABI_GITHUB_CLIENT_ID", "RABI_GITHUB_CLIENT_SECRET"])(
   "仅配置 %s 时关闭 GitHub 登录",
   async (key) => {
-    const config = await Effect.runPromise(loadConfig({ [key]: "test-value" }));
+    const { webAuth } = await Effect.runPromise(loadConfig({ [key]: "test-value" }));
 
-    expect(Option.isNone(config.github)).toBe(true);
+    expect(Option.isNone(webAuth.github)).toBe(true);
   },
 );
-
-it.each([
-  ["production", "http://localhost:3000"],
-  ["development", "http://rabi.example.test"],
-  ["production", "https://rabi.example.test/web"],
-  ["production", "https://rabi.example.test/?returnTo=%2F"],
-])("%s 环境拒绝将 %s 用作 Web 来源", async (environment, origin) => {
-  const exit = await Effect.runPromiseExit(
-    loadConfig({ NODE_ENV: environment, RABI_WEB_ORIGIN: origin }),
-  );
-
-  expect(Exit.isFailure(exit)).toBe(true);
-});

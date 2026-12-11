@@ -7,15 +7,15 @@ import { expect, it } from "vitest";
 import { ServerConfig } from "../../src/config.ts";
 import { WebPairingRateLimitLayer } from "../../src/midwares.ts";
 
-const config = ServerConfig.layer.pipe(
-  Layer.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromEnv({
-        env: { RABI_PAIRING_RATE_LIMIT: "1", RABI_PAIRING_RATE_WINDOW_SECONDS: "2" },
-      }),
-    ),
+const config = Layer.effect(
+  ServerConfig,
+  ServerConfig.make.pipe(
+    Effect.map((defaults) => ({
+      ...defaults,
+      pairingRateLimit: { limit: 1, window: Duration.seconds(2) },
+    })),
   ),
-);
+).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))));
 const rateLimit = WebPairingRateLimitLayer.pipe(Layer.provide(config));
 
 const firstUser = UserId.make("7c19424f-07c7-4cca-9469-107daf8d69b2");
