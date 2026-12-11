@@ -12,13 +12,17 @@ import { DeviceHandlers } from "./handlers/device.ts";
 import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
 import { WebAuthHandlers } from "./handlers/webAuth.ts";
 import { WebPairingRateLimitLayer, WebSessionAuthLayer } from "./midwares.ts";
+import { OAuthProviderService } from "./services/OAuthProvider/index.ts";
+import { WebAuthService } from "./services/WebAuth.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide([DeviceHandlers, ExecutorAuthHandlers, WebAuthHandlers]),
   Layer.provide([WebSessionAuthLayer, WebPairingRateLimitLayer]),
   Layer.provide(RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))),
-  HttpRouter.provideRequest(Layer.mergeAll(Db.layer, WebAuthConfig.layer, FetchHttpClient.layer)),
-  Layer.provide([Db.layer, WebAuthConfig.layer]),
+  HttpRouter.provideRequest(Db.layer),
+  Layer.provide(WebAuthService.layer),
+  Layer.provide(OAuthProviderService.layer),
+  Layer.provide([Db.layer, WebAuthConfig.layer, FetchHttpClient.layer]),
 );
 
 const NodeHttpServerLayer = Layer.unwrap(

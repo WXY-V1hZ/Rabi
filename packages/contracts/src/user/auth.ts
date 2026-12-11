@@ -7,7 +7,7 @@ import {
   HttpApiSchema,
 } from "effect/http-api";
 import { WebSessionAuth } from "../shared/midwares.ts";
-import { UserCode } from "../shared/schemas.ts";
+import { UserCode, WebSessionIdentity } from "../shared/schemas.ts";
 
 export const WebLoginError = Schema.Literals(["cancelled", "invalid_attempt", "unavailable"]);
 
@@ -30,10 +30,7 @@ const githubCallback = HttpApiEndpoint.get("githubCallback", "/github/callback",
 }).annotate(HttpApi.RedactedNames, { query: ["code", "state"] });
 
 const session = HttpApiEndpoint.get("session", "/session", {
-  success: Schema.Struct({
-    provider: Schema.Literal("github"),
-    providerUsername: Schema.String.check(Schema.isMinLength(1)),
-  }),
+  success: WebSessionIdentity,
 }).middleware(WebSessionAuth);
 
 const logout = HttpApiEndpoint.post("logout", "/logout", {

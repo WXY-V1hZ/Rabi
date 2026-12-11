@@ -74,6 +74,7 @@ export const oauthLoginAttempts = pgTable(
   "oauth_login_attempts",
   {
     state: text("state").primaryKey(),
+    provider: text("provider").notNull(),
     browserNonceDigest: bytea("browser_nonce_digest").notNull(),
     codeVerifier: varchar("code_verifier", { length: 128 }).notNull(),
     pairingUserCode: varchar("pairing_user_code", { length: 8 }),

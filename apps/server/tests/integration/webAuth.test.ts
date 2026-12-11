@@ -5,7 +5,13 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createPool } from "drizzle-orm/postgres/client";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { ServerConfig } from "../../src/config.ts";
+import { Db } from "../../src/db/index.ts";
+import { OAuthProviderService } from "../../src/services/OAuthProvider/index.ts";
+import { OAuthLoginError } from "../../src/services/OAuthProvider/provider.ts";
+import { WebAuthService } from "../../src/services/WebAuth.ts";
 
 const serverRoot = new URL("../../", import.meta.url);
 const serverEntry = fileURLToPath(new URL("src/index.ts", serverRoot));
@@ -74,7 +80,7 @@ async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void)
 
   const db = createPool(dbUrl.href);
   onCleanup(() => db.end());
-  return { origin, request, db };
+  return { origin, request, db, databaseUrl: dbUrl.href };
 }
 
 function cookieHeader(response: Response, namePrefix: string) {
@@ -181,6 +187,28 @@ describe("Web 登录", () => {
     expect(cookieHeader(success, "rabi-login-")).toMatch(/Max-Age=0/i);
   });
 
+  it("其他提供方的回调不会消费登录尝试或恢复其中的配对短码", async () => {
+    const attempt = await begin("ABCD1234");
+    const result = await server.db.query(
+      "update oauth_login_attempts set provider = 'test-provider' where state = $1 and provider = 'github' returning provider",
+      [attempt.state],
+      { mode: "object" },
+    );
+    expect(result.rows).toEqual([{ provider: "test-provider" }]);
+
+    const response = await callback(attempt, authorizationCode(attempt, "109:octocat"));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/?loginError=invalid_attempt");
+    expect(response.headers.getSetCookie()).toEqual([]);
+
+    const remaining = await server.db.query(
+      "select provider, pairing_user_code from oauth_login_attempts where state = $1",
+      [attempt.state],
+      { mode: "object" },
+    );
+    expect(remaining.rows).toEqual([{ provider: "test-provider", pairing_user_code: "ABCD1234" }]);
+  });
+
   it.each([
     ["error=access_denied", "cancelled"],
     ["code=one&code=two", "invalid_attempt"],
@@ -241,6 +269,68 @@ describe("Web 登录", () => {
       { mode: "object" },
     );
     expect(result.rows).toEqual([{ renewed: true }]);
+  });
+
+  it("不同提供方的相同用户 ID 对应不同账号，Web 会话返回实际提供方", async () => {
+    await signIn("108:octocat");
+
+    const identity = {
+      provider: "test-provider",
+      providerUserId: "108",
+      providerUsername: "test-user",
+    };
+    const providers = Layer.succeed(OAuthProviderService, {
+      resolve: (provider) =>
+        provider === identity.provider
+          ? Effect.succeed({
+              provider,
+              beginLogin: () =>
+                Effect.succeed({
+                  authorizationUrl: new URL("https://provider.example.test/authorize"),
+                  codeVerifier: "a".repeat(43),
+                }),
+              completeLogin: () => Effect.succeed(identity),
+            })
+          : Effect.fail(new OAuthLoginError({ reason: "unavailable" })),
+    });
+    const db = Db.layer.pipe(
+      Layer.provide(ServerConfig.layer),
+      Layer.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { DATABASE_URL: server.databaseUrl } })),
+      ),
+    );
+    const webAuth = WebAuthService.layer.pipe(Layer.provide([db, providers]));
+    const token = await Effect.runPromise(
+      Effect.gen(function* () {
+        const service = yield* WebAuthService;
+        const provider = identity.provider;
+        const redirectUri = `${server.origin}${authPath}/test-provider/callback`;
+        const { state, browserNonce } = yield* service.beginLogin({ provider, redirectUri });
+        const parameters = new URLSearchParams({ state, code: "test-code" });
+        const { token } = yield* service.completeLogin({
+          provider,
+          redirectUri,
+          state,
+          browserNonce,
+          parameters,
+        });
+        return token;
+      }).pipe(Effect.provide(webAuth)),
+    );
+
+    const response = await auth("/session", { headers: { cookie: `rabi-session=${token}` } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      provider: identity.provider,
+      providerUsername: identity.providerUsername,
+    });
+    const result = await server.db.query(
+      `select count(distinct user_id) = 2 as separate_accounts
+       from oauth_identities where provider_user_id = $1`,
+      [identity.providerUserId],
+      { mode: "object" },
+    );
+    expect(result.rows).toEqual([{ separate_accounts: true }]);
   });
 
   it("退出只撤销当前会话，拒绝其他来源发起的退出，并可重复执行", async () => {

@@ -1,18 +1,17 @@
-import { CurrentUserId, RateLimited, WebPairingRateLimit, WebSessionAuth } from "@rabi/contracts";
-import { and, eq, gt, sql } from "drizzle-orm";
-import { Duration, Effect, Layer } from "effect";
+import {
+  CurrentUserId,
+  CurrentWebSessionIdentity,
+  RateLimited,
+  WebPairingRateLimit,
+  WebSessionAuth,
+} from "@rabi/contracts";
+import { Duration, Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
 import { ServerConfig, WebAuthConfig } from "./config.ts";
-import { Db } from "./db/index.ts";
-import { webSessions } from "./db/schema.ts";
-import {
-  readWebSessionToken,
-  sessionExpiry,
-  setWebSessionCookie,
-  webTokenDigest,
-} from "./handlers/webAuth.ts";
+import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
+import { WebAuthService } from "./services/WebAuth.ts";
 
 export const WebPairingRateLimitLayer = Layer.effect(
   WebPairingRateLimit,
@@ -45,8 +44,9 @@ export const WebPairingRateLimitLayer = Layer.effect(
 export const WebSessionAuthLayer = Layer.effect(
   WebSessionAuth,
   Effect.gen(function* () {
-    const db = yield* Db;
+    const webAuth = yield* WebAuthService;
     const { secureCookies } = yield* WebAuthConfig;
+    const cookieName = sessionCookieName(secureCookies);
 
     return (next) =>
       Effect.gen(function* () {
@@ -54,36 +54,19 @@ export const WebSessionAuthLayer = Layer.effect(
           Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
         );
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const token = readWebSessionToken(request.cookies, secureCookies);
+        const token = request.cookies[cookieName];
         if (token === undefined) return yield* new HttpApiError.Unauthorized();
 
-        // Check expiry after taking the row lock, even when another request was renewing it.
-        const lockedSession = db.$with("locked_web_session").as(
-          db
-            .select({ tokenDigest: webSessions.tokenDigest, expiresAt: webSessions.expiresAt })
-            .from(webSessions)
-            .where(eq(webSessions.tokenDigest, webTokenDigest(token)))
-            .for("update"),
-        );
-        const [session] = yield* db
-          .with(lockedSession)
-          .update(webSessions)
-          .set({ expiresAt: sql`greatest(${webSessions.expiresAt}, ${sessionExpiry})` })
-          .from(lockedSession)
-          .where(
-            and(
-              eq(webSessions.tokenDigest, lockedSession.tokenDigest),
-              gt(lockedSession.expiresAt, sql`clock_timestamp()`),
-            ),
-          )
-          .returning({ userId: webSessions.userId })
-          .pipe(Effect.orDie);
-
-        if (session === undefined) return yield* new HttpApiError.Unauthorized();
+        const session = yield* webAuth.getSession(token);
+        if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
         yield* HttpEffect.appendPreResponseHandler((_request, response) =>
           setWebSessionCookie(response, token, secureCookies),
         );
-        return yield* next.pipe(Effect.provideService(CurrentUserId, session.userId));
+        const { userId, provider, providerUsername } = session.value;
+        return yield* next.pipe(
+          Effect.provideService(CurrentUserId, userId),
+          Effect.provideService(CurrentWebSessionIdentity, { provider, providerUsername }),
+        );
       });
   }),
 );
