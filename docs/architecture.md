@@ -36,7 +36,7 @@ docs/
 本地开发初始化和更新表结构统一使用 `drizzle-kit push`，将当前表定义直接应用到 PostgreSQL。在仓库根目录启动数据库，等 PostgreSQL 就绪后执行第二条命令。以下以 Podman 为例。 [Compose 配置](../compose.yml)
 
 ```bash
-podman compose up -d postgres
+podman-compose up -d
 pnpm db:push
 ```
 

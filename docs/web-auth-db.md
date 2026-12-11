@@ -33,7 +33,7 @@ Rabi 在 PostgreSQL 中保存账号、OAuth 身份、登录尝试和 Web 会话�
 
 ## 验证
 
-使用 `pnpm --filter @rabi/server test:integration` 运行 Web 登录集成测试。测试启动服务端、替换 GitHub 响应，并在 PostgreSQL 中创建和清理独立测试库。用 `RABI_TEST_DATABASE_URL` 可指定其他测试实例，连接账号需要建库权限。 [项目测试规范](tests.md)
+按项目测试规范启动 PostgreSQL 后，可用 `pnpm --filter @rabi/server test tests/integration/webAuth.test.ts` 单独运行 Web 登录集成测试。测试启动服务端、替换 GitHub 响应，并在 PostgreSQL 中创建和清理独立测试库。用 `RABI_TEST_DATABASE_URL` 可指定其他测试实例，连接账号需要建库权限。 [Server 测试规范](tests.md#server-测试)
 
 ## 表结构
 

@@ -7,7 +7,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "test:integration": "vitest run tests/integration --silent=passed-only",
+    "test": "vitest run --silent=passed-only",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

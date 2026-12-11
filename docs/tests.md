@@ -43,6 +43,14 @@ tests/
 
 用例应放在能验证目标行为的最小层级，避免重复覆盖。测试随所属包维护，沿用既有目录和命名约定。辅助逻辑就近定义，实际跨用例复用时再提取。各包提供独立的测试运行入口，并将测试代码纳入类型检查。
 
+### Server 测试
+
+Server 的配置和可独立验证的服务规则应在 `apps/server/tests/unit/` 有单元测试。通过内存服务或受控替身提供依赖，使单元测试可以独立于 PostgreSQL、外部 HTTP 服务和 Server 进程运行。数据库持久化、事务和 HTTP 路由组装由 `apps/server/tests/integration/` 中的集成测试验证。
+
+使用 `pnpm --filter @rabi/server test tests/unit` 单独运行单元测试。`pnpm --filter @rabi/server test` 运行 Server 的全部测试。
+
+根目录的 `pnpm test` 和 pre-push 钩子会运行 Server 集成测试。运行前在仓库根目录执行 `podman-compose up -d`，并等待 PostgreSQL 就绪。集成测试自行初始化和清理独立测试库。 [本地数据库](architecture.md#本地数据库)
+
 ## 测试质量
 
 - **行为导向**：验证公开契约和可观察行为，不以内部实现细节作为验收依据。
