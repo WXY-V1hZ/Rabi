@@ -250,9 +250,10 @@ describe("Web 登录", () => {
     const sessions = await Promise.all([signIn("102:octocat"), signIn("102:octocat")]);
     expect(new Set(sessions).size).toBe(2);
     const result = await server.db.query(
-      `select count(*) = 2 as two_sessions, count(distinct user_id) = 1 as one_account
-       from web_sessions join oauth_identities using (user_id)
-       where provider = 'github' and provider_user_id = $1`,
+      `select count(web_sessions.token_digest) = 2 as two_sessions,
+              count(distinct users.id) = 1 as one_account
+       from users left join web_sessions on web_sessions.user_id = users.id
+       where users.provider = 'github' and users.provider_user_id = $1`,
       ["102"],
       { mode: "object" },
     );
@@ -365,8 +366,7 @@ describe("Web 登录", () => {
       providerUsername: identity.providerUsername,
     });
     const result = await server.db.query(
-      `select count(distinct user_id) = 2 as separate_accounts
-       from oauth_identities where provider_user_id = $1`,
+      "select count(*) = 2 as separate_accounts from users where provider_user_id = $1",
       [identity.providerUserId],
       { mode: "object" },
     );
@@ -433,8 +433,9 @@ describe("Web 登录", () => {
     expect((await approve("")).status).toBe(401);
     expect((await approve(cookie)).status).toBe(204);
     const result = await server.db.query(
-      `select provider_user_id from oauth_identities
-      join device_pairings on user_id = approved_user_id where user_code = 'TEST1234'`,
+      `select users.provider_user_id from users
+       join device_pairings on device_pairings.approved_user_id = users.id
+       where device_pairings.user_code = 'TEST1234'`,
       [],
       { mode: "object" },
     );

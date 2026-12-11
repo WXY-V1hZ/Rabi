@@ -4,7 +4,7 @@ import type { UserCode } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import { Db } from "../db/index.ts";
-import { oauthIdentities, oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
+import { oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
 import { OAuthProviderService } from "./OAuthProvider/index.ts";
 import type { OAuthIdentity, OAuthLoginError } from "./OAuthProvider/provider.ts";
 
@@ -43,33 +43,28 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
           .transaction(
             (tx) =>
               Effect.gen(function* () {
-                // Serialize first sign-in for the same OAuth identity.
-                const identityKey = JSON.stringify([provider, providerUserId]);
-                yield* tx.execute(
-                  sql`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`,
-                );
-                const [identity] = yield* tx
-                  .update(oauthIdentities)
-                  .set({ providerUsername })
-                  .where(
-                    and(
-                      eq(oauthIdentities.provider, provider),
-                      eq(oauthIdentities.providerUserId, providerUserId),
-                    ),
-                  )
-                  .returning({ userId: oauthIdentities.userId });
-
-                const userId = identity?.userId ?? UserId.make(randomUUID());
-                if (identity === undefined) {
-                  yield* tx.insert(users).values({ id: userId });
-                  yield* tx
-                    .insert(oauthIdentities)
-                    .values({ provider, providerUserId, userId, providerUsername });
+                const [user] = yield* tx
+                  .insert(users)
+                  .values({
+                    id: UserId.make(randomUUID()),
+                    provider,
+                    providerUserId,
+                    providerUsername,
+                  })
+                  .onConflictDoUpdate({
+                    target: [users.provider, users.providerUserId],
+                    set: { providerUsername },
+                  })
+                  .returning({ userId: users.id });
+                if (user === undefined) {
+                  return yield* Effect.die(new Error("OAuth account upsert returned no row"));
                 }
 
-                yield* tx
-                  .insert(webSessions)
-                  .values({ tokenDigest: webTokenDigest(token), userId, expiresAt: sessionExpiry });
+                yield* tx.insert(webSessions).values({
+                  tokenDigest: webTokenDigest(token),
+                  userId: user.userId,
+                  expiresAt: sessionExpiry,
+                });
               }),
             { isolationLevel: "read committed" },
           )
@@ -185,16 +180,15 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
         getAccount: Effect.fnUntraced(function* (userId: typeof UserId.Type) {
           const [identity] = yield* db
             .select({
-              provider: oauthIdentities.provider,
-              providerUsername: oauthIdentities.providerUsername,
+              provider: users.provider,
+              providerUsername: users.providerUsername,
             })
-            .from(oauthIdentities)
-            .where(eq(oauthIdentities.userId, userId))
-            .limit(1)
+            .from(users)
+            .where(eq(users.id, userId))
             .pipe(Effect.orDie);
 
           if (identity === undefined) {
-            return yield* Effect.die(new Error("Web session has no OAuth identity"));
+            return yield* Effect.die(new Error("Web session refers to a missing account"));
           }
           return identity;
         }),

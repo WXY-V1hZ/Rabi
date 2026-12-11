@@ -5,17 +5,24 @@ import {
   check,
   index,
   pgTable,
-  primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
 
 // 领域实体
-export const users = pgTable("users", {
-  id: uuid("id").$type<typeof UserId.Type>().primaryKey(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").$type<typeof UserId.Type>().primaryKey(),
+    provider: text("provider").notNull(),
+    providerUserId: text("provider_user_id").notNull(),
+    providerUsername: text("provider_username").notNull(),
+  },
+  (table) => [unique().on(table.provider, table.providerUserId)],
+);
 
 export const devices = pgTable(
   "devices",
@@ -36,23 +43,6 @@ export const devices = pgTable(
 );
 
 // Web 认证
-export const oauthIdentities = pgTable(
-  "oauth_identities",
-  {
-    provider: text("provider").notNull(),
-    providerUserId: text("provider_user_id").notNull(),
-    userId: uuid("user_id")
-      .$type<typeof UserId.Type>()
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    providerUsername: text("provider_username").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.provider, table.providerUserId] }),
-    index("oauth_identities_user_id_idx").on(table.userId),
-  ],
-);
-
 export const webSessions = pgTable(
   "web_sessions",
   {
