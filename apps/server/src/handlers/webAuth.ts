@@ -1,7 +1,7 @@
-import { CurrentWebSessionIdentity, RabiApi, WebAuth } from "@rabi/contracts";
+import { CurrentUserId, RabiApi, WebAuth } from "@rabi/contracts";
 import type { WebLoginError } from "@rabi/contracts";
-import { Duration, Effect } from "effect";
-import { HttpServerResponse } from "effect/http";
+import { Duration, Effect, Option } from "effect";
+import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { ServerConfig } from "../config.ts";
 import {
@@ -35,6 +35,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
     const webAuth = yield* WebAuthService;
     const redirectUri = new URL(callbackPath, origin).href;
     const loginCookieOptions = webCookieOptions(secureCookies, callbackPath);
+    const cookieName = sessionCookieName(secureCookies);
 
     return handlers.handleAll({
       githubLogin: Effect.fnUntraced(function* ({ query }) {
@@ -88,7 +89,19 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
           );
       }),
 
-      session: () => CurrentWebSessionIdentity,
+      account: () => Effect.flatMap(CurrentUserId, webAuth.getAccount),
+
+      renew: Effect.fnUntraced(function* ({ request }) {
+        yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+          Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
+        );
+        const token = request.cookies[cookieName];
+        if (token === undefined) return yield* new HttpApiError.Unauthorized();
+
+        const session = yield* webAuth.renewSession(token);
+        if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
+        return yield* setWebSessionCookie(HttpServerResponse.empty(), token, secureCookies);
+      }),
 
       logout: Effect.fnUntraced(function* ({ request }) {
         const requestOrigin = request.headers.origin;
@@ -96,7 +109,6 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
           return yield* new HttpApiError.Forbidden();
         }
 
-        const cookieName = sessionCookieName(secureCookies);
         yield* webAuth.logout(request.cookies[cookieName]);
         return yield* HttpServerResponse.expireCookie(
           HttpServerResponse.empty({ headers: { "cache-control": "no-store" } }),

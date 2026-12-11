@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { UserId } from "@rabi/contracts";
-import type { UserCode, WebSessionIdentity } from "@rabi/contracts";
+import type { UserCode } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import { Db } from "../db/index.ts";
@@ -15,10 +15,11 @@ const sessionExpiry = sql`clock_timestamp() + make_interval(secs => ${sessionSec
 const newWebToken = () => randomBytes(32).toString("base64url");
 const webTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const webTokenDigest = (token: string) => createHash("sha256").update(token).digest();
-
-type WebSession = typeof WebSessionIdentity.Type & {
-  readonly userId: typeof UserId.Type;
-};
+const activeSessionForToken = (token: string) =>
+  and(
+    eq(webSessions.tokenDigest, webTokenDigest(token)),
+    gt(webSessions.expiresAt, sql`clock_timestamp()`),
+  );
 
 class InvalidLoginAttempt extends Data.TaggedError("InvalidLoginAttempt") {}
 
@@ -160,50 +161,42 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
           yield* signIn(identity, token);
           return { token, userCode };
         }),
-        getSession: Effect.fnUntraced(function* (token: string | undefined) {
-          if (token === undefined || !webTokenPattern.test(token)) return Option.none<WebSession>();
-
-          // Check expiry after taking the row lock, even when another request was renewing it.
-          const lockedSession = db.$with("locked_web_session").as(
-            db
-              .select({ tokenDigest: webSessions.tokenDigest, expiresAt: webSessions.expiresAt })
-              .from(webSessions)
-              .where(eq(webSessions.tokenDigest, webTokenDigest(token)))
-              .for("update"),
-          );
-
-          const renewedSession = db.$with("renewed_web_session").as(
-            db
-              .update(webSessions)
-              .set({ expiresAt: sql`greatest(${webSessions.expiresAt}, ${sessionExpiry})` })
-              .from(lockedSession)
-              .where(
-                and(
-                  eq(webSessions.tokenDigest, lockedSession.tokenDigest),
-                  gt(lockedSession.expiresAt, sql`clock_timestamp()`),
-                ),
-              )
-              .returning({ userId: webSessions.userId }),
-          );
+        validateSession: Effect.fnUntraced(function* (token: string | undefined) {
+          if (token === undefined || !webTokenPattern.test(token)) return Option.none();
 
           const [session] = yield* db
-            .with(lockedSession, renewedSession)
+            .select({ userId: webSessions.userId })
+            .from(webSessions)
+            .where(activeSessionForToken(token))
+            .pipe(Effect.orDie);
+          return Option.fromNullishOr(session);
+        }),
+        renewSession: Effect.fnUntraced(function* (token: string) {
+          if (!webTokenPattern.test(token)) return Option.none();
+
+          const [session] = yield* db
+            .update(webSessions)
+            .set({ expiresAt: sql`greatest(${webSessions.expiresAt}, ${sessionExpiry})` })
+            .where(activeSessionForToken(token))
+            .returning({ userId: webSessions.userId })
+            .pipe(Effect.orDie);
+          return Option.fromNullishOr(session);
+        }),
+        getAccount: Effect.fnUntraced(function* (userId: typeof UserId.Type) {
+          const [identity] = yield* db
             .select({
-              userId: renewedSession.userId,
               provider: oauthIdentities.provider,
               providerUsername: oauthIdentities.providerUsername,
             })
-            .from(renewedSession)
-            .leftJoin(oauthIdentities, eq(oauthIdentities.userId, renewedSession.userId))
+            .from(oauthIdentities)
+            .where(eq(oauthIdentities.userId, userId))
             .limit(1)
             .pipe(Effect.orDie);
 
-          if (session === undefined) return Option.none<WebSession>();
-          const { userId, provider, providerUsername } = session;
-          if (provider === null || providerUsername === null) {
+          if (identity === undefined) {
             return yield* Effect.die(new Error("Web session has no OAuth identity"));
           }
-          return Option.some({ userId, provider, providerUsername });
+          return identity;
         }),
         logout: Effect.fnUntraced(function* (token: string | undefined) {
           if (token !== undefined && webTokenPattern.test(token)) {

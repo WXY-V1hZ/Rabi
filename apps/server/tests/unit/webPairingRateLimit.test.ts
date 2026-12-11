@@ -1,10 +1,4 @@
-import {
-  CurrentUserId,
-  CurrentWebSessionIdentity,
-  RabiApi,
-  UserId,
-  WebSessionAuth,
-} from "@rabi/contracts";
+import { CurrentUserId, RabiApi, UserId, WebSessionAuth } from "@rabi/contracts";
 import { ConfigProvider, Duration, Effect, Layer, Ref } from "effect";
 import { HttpServer } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiTest } from "effect/http-api";
@@ -37,13 +31,7 @@ const makePairingClient = Effect.gen(function* () {
   const currentUser = yield* Ref.make(firstUser);
   const approvalCount = yield* Ref.make(0);
   const webSession = Layer.succeed(WebSessionAuth, (next) =>
-    next.pipe(
-      Effect.provideServiceEffect(CurrentUserId, Ref.get(currentUser)),
-      Effect.provideService(CurrentWebSessionIdentity, {
-        provider: "github",
-        providerUsername: "octocat",
-      }),
-    ),
+    next.pipe(Effect.provideServiceEffect(CurrentUserId, Ref.get(currentUser))),
   );
   const device = HttpApiBuilder.group(testApi, "device", (handlers) =>
     handlers

@@ -78,7 +78,7 @@ async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void)
   try {
     await vi.waitFor(
       async () => {
-        const response = await request(`${authPath}/session`);
+        const response = await request(`${authPath}/account`);
         assert.equal(response.status, 401);
       },
       { timeout: 5_000 },
@@ -259,18 +259,42 @@ describe("Web 登录", () => {
     expect(result.rows).toEqual([{ two_sessions: true, one_account: true }]);
   });
 
-  it("查询会话会续期，且使用账号最近一次登录时的 GitHub 用户名", async () => {
+  it("查询账号返回最新 GitHub 用户名，保持会话有效期", async () => {
     const cookie = await signIn("103:octocat");
     await signIn("103:renamed");
+    const digest = tokenDigest(cookie);
+    const initial = await server.db.query(
+      `update web_sessions set expires_at = clock_timestamp() + interval '1 day'
+       where token_digest = decode($1, 'hex') returning expires_at`,
+      [digest],
+      { mode: "object" },
+    );
+    expect(initial.rows).toHaveLength(1);
+
+    const response = await auth("/account", { headers: { cookie } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ provider: "github", providerUsername: "renamed" });
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const current = await server.db.query(
+      "select expires_at from web_sessions where token_digest = decode($1, 'hex')",
+      [digest],
+      { mode: "object" },
+    );
+    expect(current.rows).toEqual(initial.rows);
+  });
+
+  it("主动续期更新会话有效期和 Cookie，并返回空 204", async () => {
+    const cookie = await signIn("110:octocat");
     const digest = tokenDigest(cookie);
     await server.db.execute(
       "update web_sessions set expires_at = clock_timestamp() + interval '1 day' where token_digest = decode($1, 'hex')",
       [digest],
     );
 
-    const response = await auth("/session", { headers: { cookie } });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ provider: "github", providerUsername: "renamed" });
+    const response = await auth("/renew", { method: "POST", headers: { cookie } });
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(cookieValue(response, "rabi-session=")).toBe(cookie);
     expect(cookieHeader(response, "rabi-session=")).toMatch(/Max-Age=604800/i);
     const result = await server.db.query(
       "select expires_at > clock_timestamp() + interval '6 days' as renewed from web_sessions where token_digest = decode($1, 'hex')",
@@ -280,7 +304,14 @@ describe("Web 登录", () => {
     expect(result.rows).toEqual([{ renewed: true }]);
   });
 
-  it("不同提供方的相同用户 ID 对应不同账号，Web 会话返回实际提供方", async () => {
+  it("续期请求缺少会话 Cookie 时返回空 401", async () => {
+    const response = await auth("/renew", { method: "POST" });
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("");
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("不同提供方的相同用户 ID 对应不同账号，账号接口返回实际提供方", async () => {
     await signIn("108:octocat");
 
     const identity = {
@@ -327,7 +358,7 @@ describe("Web 登录", () => {
       }).pipe(Effect.provide(webAuth)),
     );
 
-    const response = await auth("/session", { headers: { cookie: `rabi-session=${token}` } });
+    const response = await auth("/account", { headers: { cookie: `rabi-session=${token}` } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       provider: identity.provider,
@@ -350,7 +381,7 @@ describe("Web 登录", () => {
       headers: { cookie, origin: "https://other.example" },
     });
     expect(foreign.status).toBe(403);
-    expect((await auth("/session", { headers: { cookie } })).status).toBe(200);
+    expect((await auth("/account", { headers: { cookie } })).status).toBe(200);
 
     const response = await auth("/logout", {
       method: "POST",
@@ -358,12 +389,15 @@ describe("Web 登录", () => {
     });
     expect(response.status).toBe(204);
     expect(cookieHeader(response, "rabi-session=")).toMatch(/Max-Age=0/i);
-    expect((await auth("/session", { headers: { cookie } })).status).toBe(401);
-    expect((await auth("/session", { headers: { cookie: otherSession } })).status).toBe(200);
+    expect((await auth("/account", { headers: { cookie } })).status).toBe(401);
+    expect((await auth("/account", { headers: { cookie: otherSession } })).status).toBe(200);
     expect((await auth("/logout", { method: "POST", headers: { cookie } })).status).toBe(204);
   });
 
-  it("已过期会话返回空 401，且不会续期", async () => {
+  it.each([
+    ["GET", "/account"],
+    ["POST", "/renew"],
+  ])("%s %s 对已过期会话返回空 401，且不会续期", async (method, path) => {
     const cookie = await signIn("105:octocat");
     const digest = tokenDigest(cookie);
     await server.db.execute(
@@ -371,7 +405,7 @@ describe("Web 登录", () => {
       [digest],
     );
 
-    const response = await auth("/session", { headers: { cookie } });
+    const response = await auth(path, { method, headers: { cookie } });
     expect(response.status).toBe(401);
     expect(await response.text()).toBe("");
     expect(response.headers.getSetCookie()).toEqual([]);

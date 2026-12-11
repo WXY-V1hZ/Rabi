@@ -1,16 +1,10 @@
-import {
-  CurrentUserId,
-  CurrentWebSessionIdentity,
-  RateLimited,
-  WebPairingRateLimit,
-  WebSessionAuth,
-} from "@rabi/contracts";
+import { CurrentUserId, RateLimited, WebPairingRateLimit, WebSessionAuth } from "@rabi/contracts";
 import { Duration, Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
 import { ServerConfig } from "./config.ts";
-import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
+import { sessionCookieName } from "./http/webAuthCookies.ts";
 import { WebAuthService } from "./services/WebAuth.ts";
 
 export const WebPairingRateLimitLayer = Layer.effect(
@@ -56,19 +50,9 @@ export const WebSessionAuthLayer = Layer.effect(
           Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
         );
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const token = request.cookies[cookieName];
-        if (token === undefined) return yield* new HttpApiError.Unauthorized();
-
-        const session = yield* webAuth.getSession(token);
+        const session = yield* webAuth.validateSession(request.cookies[cookieName]);
         if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
-        yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-          setWebSessionCookie(response, token, secureCookies),
-        );
-        const { userId, provider, providerUsername } = session.value;
-        return yield* next.pipe(
-          Effect.provideService(CurrentUserId, userId),
-          Effect.provideService(CurrentWebSessionIdentity, { provider, providerUsername }),
-        );
+        return yield* next.pipe(Effect.provideService(CurrentUserId, session.value.userId));
       });
   }),
 );

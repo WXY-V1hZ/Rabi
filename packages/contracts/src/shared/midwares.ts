@@ -1,7 +1,7 @@
 import { HttpApiError, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api";
 import { Context, Data, Schema } from "effect";
 import { TooManyRequests } from "./errors.ts";
-import type { UserId, WebSessionIdentity } from "./schemas.ts";
+import type { UserId } from "./schemas.ts";
 
 const invalidTokenChallenge = 'Bearer error="invalid_token"';
 
@@ -41,14 +41,9 @@ export class CurrentUserId extends Context.Service<CurrentUserId, typeof UserId.
   "CurrentUserId",
 ) {}
 
-export class CurrentWebSessionIdentity extends Context.Service<
-  CurrentWebSessionIdentity,
-  typeof WebSessionIdentity.Type
->()("CurrentWebSessionIdentity") {}
-
 export class WebSessionAuth extends HttpApiMiddleware.Service<
   WebSessionAuth,
-  { provides: CurrentUserId | CurrentWebSessionIdentity }
+  { provides: CurrentUserId }
 >()("WebSessionAuth", {
   error: HttpApiError.UnauthorizedNoContent,
 }) {}
