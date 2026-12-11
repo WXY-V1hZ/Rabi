@@ -31,6 +31,15 @@ docs/
 - `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
 
+## Server 的 Effect Service
+
+`apps/server` 的应用 Service 集中在 `src/services/`。文件名或目录名采用首字母大写的驼峰命名（PascalCase），取 Service 类名去掉 `Service` 后缀后的部分，并沿用其中的缩写大小写。
+
+- 单文件 Service 使用 `src/services/{ServiceName}.ts`，例如 `src/services/WebAuth.ts`。
+- 多文件 Service 使用 `src/services/{ServiceName}/index.ts` 作为入口，类型、策略等配套文件放在同一目录，例如 `src/services/OAuthProvider/`。
+
+数据库接入位于 `src/db/`，服务端配置位于 `src/config.ts`。HTTP 适配代码位于 `src/handlers/` 和 `src/http/`。
+
 ## 本地数据库
 
 本地开发初始化和更新表结构统一使用 `drizzle-kit push`，将当前表定义直接应用到 PostgreSQL。在仓库根目录启动数据库，等 PostgreSQL 就绪后执行第二条命令。以下以 Podman 为例。 [Compose 配置](../compose.yml)

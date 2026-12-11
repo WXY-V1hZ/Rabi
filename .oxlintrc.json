@@ -16,6 +16,12 @@
   },
   "overrides": [
     {
+      "files": ["apps/server/src/services/*.ts"],
+      "rules": {
+        "unicorn/filename-case": ["error", { "case": "pascalCase" }]
+      }
+    },
+    {
       "files": ["packages/contracts/src/**/*.{ts,tsx,js,mjs,cjs}"],
       "rules": {
         "no-restricted-imports": [
