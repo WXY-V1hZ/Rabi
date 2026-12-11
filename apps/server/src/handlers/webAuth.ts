@@ -3,7 +3,7 @@ import type { WebLoginError } from "@rabi/contracts";
 import { Duration, Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { WebAuthConfig } from "../config.ts";
+import { ServerConfig } from "../config.ts";
 import {
   sessionCookieName,
   setWebSessionCookie,
@@ -29,7 +29,9 @@ function redirectToWeb(userCode: string | null, error?: typeof WebLoginError.Typ
 
 export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handlers) =>
   Effect.gen(function* () {
-    const { origin, secureCookies } = yield* WebAuthConfig;
+    const {
+      webAuth: { origin, secureCookies },
+    } = yield* ServerConfig;
     const webAuth = yield* WebAuthService;
     const redirectUri = new URL(callbackPath, origin).href;
     const loginCookieOptions = webCookieOptions(secureCookies, callbackPath);

@@ -9,7 +9,7 @@ import { Duration, Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
-import { ServerConfig, WebAuthConfig } from "./config.ts";
+import { ServerConfig } from "./config.ts";
 import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
 import { WebAuthService } from "./services/WebAuth.ts";
 
@@ -45,7 +45,9 @@ export const WebSessionAuthLayer = Layer.effect(
   WebSessionAuth,
   Effect.gen(function* () {
     const webAuth = yield* WebAuthService;
-    const { secureCookies } = yield* WebAuthConfig;
+    const {
+      webAuth: { secureCookies },
+    } = yield* ServerConfig;
     const cookieName = sessionCookieName(secureCookies);
 
     return (next) =>

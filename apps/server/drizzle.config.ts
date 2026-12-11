@@ -1,8 +1,8 @@
 import { defineConfig } from "drizzle-kit";
 import { Effect, Redacted } from "effect";
-import { ServerConfig } from "./src/config.ts";
+import { databaseUrlConfig } from "./src/config.ts";
 
-const { databaseUrl } = Effect.runSync(ServerConfig.make);
+const databaseUrl = Effect.runSync(databaseUrlConfig);
 
 export default defineConfig({
   dialect: "postgresql",

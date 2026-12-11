@@ -48,7 +48,16 @@ async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void)
     RABI_GITHUB_CLIENT_ID: "test-client",
     RABI_GITHUB_CLIENT_SECRET: "test-secret",
   };
-  await promisify(execFile)("pnpm", ["db:push", "--output", "json"], { cwd: serverRoot, env });
+  // Exercise database setup with production settings and no configured Web origin.
+  await promisify(execFile)("pnpm", ["db:push", "--output", "json"], {
+    cwd: serverRoot,
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      DATABASE_URL: dbUrl.href,
+      RABI_WEB_ORIGIN: undefined,
+    },
+  });
 
   const child = spawn(process.execPath, ["--import", githubFixture, serverEntry], { env });
   const closed = once(child, "close");

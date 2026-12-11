@@ -1,13 +1,12 @@
 import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { assert, expect, it } from "vitest";
-import { WebAuthConfig } from "../../src/config.ts";
+import { ServerConfig } from "../../src/config.ts";
 
 const loadConfig = (env: Record<string, string> = {}) =>
-  WebAuthConfig.pipe(
+  ServerConfig.pipe(
+    Effect.map(({ webAuth }) => webAuth),
     Effect.provide(
-      WebAuthConfig.layer.pipe(
-        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
-      ),
+      ServerConfig.layer.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
     ),
   );
 

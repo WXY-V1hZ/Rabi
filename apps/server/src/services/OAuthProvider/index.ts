@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
-import { WebAuthConfig } from "../../config.ts";
+import { ServerConfig } from "../../config.ts";
 import { makeGitHubOAuthProvider } from "./github.ts";
 import { OAuthLoginError } from "./provider.ts";
 import type { OAuthProvider } from "./provider.ts";
@@ -9,7 +9,9 @@ export class OAuthProviderService extends Context.Service<OAuthProviderService>(
   "rabi/server/OAuthProviderService",
   {
     make: Effect.gen(function* () {
-      const { github } = yield* WebAuthConfig;
+      const {
+        webAuth: { github },
+      } = yield* ServerConfig;
       const http = yield* HttpClient.HttpClient;
       const providers = new Map<string, OAuthProvider>();
 

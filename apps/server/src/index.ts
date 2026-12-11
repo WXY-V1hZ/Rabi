@@ -6,7 +6,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
-import { ServerConfig, WebAuthConfig } from "./config.ts";
+import { ServerConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
 import { DeviceHandlers } from "./handlers/device.ts";
 import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
@@ -22,7 +22,7 @@ const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   HttpRouter.provideRequest(Db.layer),
   Layer.provide(WebAuthService.layer),
   Layer.provide(OAuthProviderService.layer),
-  Layer.provide([Db.layer, WebAuthConfig.layer, FetchHttpClient.layer]),
+  Layer.provide([Db.layer, FetchHttpClient.layer]),
 );
 
 const NodeHttpServerLayer = Layer.unwrap(
