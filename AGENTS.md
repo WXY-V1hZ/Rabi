@@ -21,8 +21,8 @@
 
 - [项目架构与仓库布局](docs/architecture.md)
 - [产品设计](PRD.md)
-- [测试规范](docs/tests.md)
-- [Executor 设计](docs/executor.md)
+- [测试规范](docs/standards/tests.md)
+- [Executor 设计](docs/design/executor.md)
 
 文档遵循以下原则：
 
@@ -35,8 +35,8 @@
 
 - 技术选型优先复用现有 Effect 能力，优先选择与仓库当前 Effect 版本兼容的生态库。缺少合适的生态方案时，选择能与 Effect 集成的库。
 - 初始化或更新本地开发数据库时，遵循 [本地数据库](docs/architecture.md#本地数据库) 的命令。
-- 设计或审查 Effect 的错误通道、依赖注入或 CLI 用户提示时，阅读 [Effect 错误处理规范](docs/effect-errors.md)。
-- 定义或审查 Effect Schema、`Opaque` 或 brand 时，阅读 [Effect Schema 规范](docs/schema.md)。
+- 设计或审查 Effect 的错误通道、依赖注入或 CLI 用户提示时，阅读 [Effect 错误处理规范](docs/standards/effect-errors.md)。
+- 定义或审查 Effect Schema、`Opaque` 或 brand 时，阅读 [Effect Schema 规范](docs/standards/schema.md)。
 - 新增代码规范时，优先用现有 lint 规则约束能可靠识别的写法，用类型检查约束调用契约。将需要结合业务语义判断的规则写入文档。
 
 ## Agent 约束

@@ -24,11 +24,16 @@ packages/
 vendor/
   effect/
 docs/
+  adr/
+  database/
+  design/
+  research/
+  standards/
 ```
 
 - `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`harness` 推进 Agent Loop，`db` 维护数据库连接与表定义。
 - `apps/web` 使用 React 和 Vite，提供聊天、任务进度和设备管理界面。
-- `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](executor.md)
+- `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](design/executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
 
 ## Server 的 Effect Service
@@ -55,13 +60,13 @@ pnpm db:push
 
 服务端在 `handlers/` 中实现 HTTP 接口。每个文件对应一个 `HttpApiGroup`，文件名与组标识一致。简单流程可以直接在 handler 中处理，包括数据库读写、业务判断和响应构造。
 
-共享包通过 `RabiApi` 定义 Web 和 Executor 的 HTTP 契约。浏览器侧接口使用 `/api/user` 前缀，Executor 的接入接口使用 `/api/executor` 前缀。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](executor.md#配对-http-契约)
+共享包通过 `RabiApi` 定义 Web 和 Executor 的 HTTP 契约。浏览器侧接口使用 `/api/user` 前缀，Executor 的接入接口使用 `/api/executor` 前缀。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](design/executor.md#配对-http-契约)
 
-Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务端通过 GitHub OAuth 提供 Web 登录，用 GitHub access token 在回调中确认身份，按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [登录配置](web-auth-db.md#配置) · [Web 认证契约](web-auth-db.md#http-契约) · [设备接入流程](executor.md#设备接入)
+Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务端通过 GitHub OAuth 提供 Web 登录，用 GitHub access token 在回调中确认身份，按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [登录配置](database/web-auth-db.md#配置) · [Web 认证契约](database/web-auth-db.md#http-契约) · [设备接入流程](design/executor.md#设备接入)
 
 Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。服务端处理需要登录的请求时验证会话，再确定当前 Rabi 账号。有效会话在每次用于验证这类请求后，从该次使用时间起续期七天。连续七天未使用该会话后，用户需要重新登录。
 
-Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](executor.md#连接与在线状态)
+Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](design/executor.md#连接与在线状态)
 
 ## 云端后端与 Agent Harness
 

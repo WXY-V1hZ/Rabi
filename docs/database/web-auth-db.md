@@ -1,6 +1,6 @@
 # Web 登录与会话数据库设计
 
-Rabi 在 PostgreSQL 中保存账号、OAuth 身份、登录尝试和 Web 会话。 [架构](architecture.md#依赖关系) · [OAuth 选型](research/web-oauth.md)
+Rabi 在 PostgreSQL 中保存账号、OAuth 身份、登录尝试和 Web 会话。 [架构](../architecture.md#依赖关系) · [OAuth 选型](../research/web-oauth.md)
 
 ## 配置
 
@@ -11,7 +11,7 @@ Rabi 在 PostgreSQL 中保存账号、OAuth 身份、登录尝试和 Web 会话�
 1. Rabi 发起 GitHub 授权前创建登录尝试，并记录选定的 OAuth 提供方。发给 GitHub 的授权请求带上 `state` 和由 `code_verifier` 生成的 PKCE challenge。Rabi 用短期 Cookie 保存随机浏览器绑定值，表中保存其摘要。从设备确认页发起时，登录尝试同时保存配对短码。
 2. GitHub 回调带回授权码和 `state`。服务端在一次操作中校验 `state`、回调端点对应的提供方、Cookie 中浏览器绑定值的摘要和有效期，取出并删除匹配的记录，再用授权码和原始 `code_verifier` 换取 GitHub access token。换码失败时，用户可重新发起登录。 [GitHub 授权流程](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#web-application-flow) · [OAuth 回调与浏览器绑定](https://www.rfc-editor.org/rfc/rfc6749.html#section-10.12) · [多提供方回调校验](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.4.2)
 3. GitHub access token 仅在这次回调内存中用于读取 GitHub 用户资料，读取完成后丢弃。服务端以提供方和稳定用户 ID 关联 Rabi 账号，将本次返回的 GitHub 用户名 `login` 保存为 `provider_username`。首次登录在同一事务内创建账号、关联身份并持久化会话。同一 GitHub 身份并发首次登录时，只建立一个账号，各浏览器可以获得自己的会话。 [GitHub 用户接口](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)
-4. 事务提交后，Rabi 通过 Cookie 返回会话令牌。如果登录尝试带有配对短码，浏览器返回该短码对应的确认页，并展示当前账号的 GitHub 用户名。其余登录回到 Web 首页。 [设备配对契约](executor.md#配对-http-契约)
+4. 事务提交后，Rabi 通过 Cookie 返回会话令牌。如果登录尝试带有配对短码，浏览器返回该短码对应的确认页，并展示当前账号的 GitHub 用户名。其余登录回到 Web 首页。 [设备配对契约](../design/executor.md#配对-http-契约)
 
 ## Web 会话
 
@@ -33,7 +33,7 @@ Rabi 在 PostgreSQL 中保存账号、OAuth 身份、登录尝试和 Web 会话�
 
 ## 验证
 
-按项目测试规范启动 PostgreSQL 后，可用 `pnpm --filter @rabi/server test tests/integration/webAuth.test.ts` 单独运行 Web 登录集成测试。测试启动服务端、替换 GitHub 响应，并在 PostgreSQL 中创建和清理独立测试库。用 `RABI_TEST_DATABASE_URL` 可指定其他测试实例，连接账号需要建库权限。 [Server 测试规范](tests.md#server-测试)
+按项目测试规范启动 PostgreSQL 后，可用 `pnpm --filter @rabi/server test tests/integration/webAuth.test.ts` 单独运行 Web 登录集成测试。测试启动服务端、替换 GitHub 响应，并在 PostgreSQL 中创建和清理独立测试库。用 `RABI_TEST_DATABASE_URL` 可指定其他测试实例，连接账号需要建库权限。 [Server 测试规范](../standards/tests.md#server-测试)
 
 ## 表结构
 

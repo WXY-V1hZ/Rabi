@@ -2,9 +2,9 @@
 
 ## 当前范围
 
-本次设计覆盖 PostgreSQL 中设备配对的发起、预览、批准和兑换，并为设备凭据校验提供持久数据。设备归属由批准请求的 Web 会话提供。 [配对 HTTP 契约](executor.md#配对-http-契约) · [Web 登录与会话](web-auth-db.md)
+本次设计覆盖 PostgreSQL 中设备配对的发起、预览、批准和兑换，并为设备凭据校验提供持久数据。设备归属由批准请求的 Web 会话提供。 [配对 HTTP 契约](../design/executor.md#配对-http-契约) · [Web 登录与会话](web-auth-db.md)
 
-设备配对数据库以空库初始化为基线，直接按当前表结构建表。 [本地数据库](architecture.md#本地数据库) · [初始开发协作规则](../AGENTS.md#协作规则)
+设备配对数据库以空库初始化为基线，直接按当前表结构建表。 [本地数据库](../architecture.md#本地数据库) · [初始开发协作规则](../../AGENTS.md#协作规则)
 
 ## 表结构
 
@@ -60,7 +60,7 @@
 
 `approve` 和 `token` 各自运行在独立事务中。它们对同一配对行加锁，取得锁后用数据库实际当前时间检查有效期，避免等待期间配对已经过期。兑换事务回滚时，配对仍可在有效期内兑换。兑换事务提交后，第二次兑换查不到原兑换码摘要，返回 `404`。 [PostgreSQL Read Committed](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) · [PostgreSQL 时间函数](https://www.postgresql.org/docs/current/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)
 
-设备凭据校验按 `access_token_digest` 查询设备。配对过期或清理后，凭据仍可按设备记录校验。用户删除设备后，旧凭据查询不到对应设备，校验返回 `401`。成功响应丢失或凭据写入本地失败时，用户通过删除该次登记的设备并重新配对来恢复。 [设备接入](executor.md#设备接入)
+设备凭据校验按 `access_token_digest` 查询设备。配对过期或清理后，凭据仍可按设备记录校验。用户删除设备后，旧凭据查询不到对应设备，校验返回 `401`。成功响应丢失或凭据写入本地失败时，用户通过删除该次登记的设备并重新配对来恢复。 [设备接入](../design/executor.md#设备接入)
 
 ## 验收场景
 
