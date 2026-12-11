@@ -15,4 +15,4 @@
 ## CLI 命令
 
 - API、服务和共享契约保留自己的错误类型。CLI 在命令边界用 `Effect.catchTag` 或 `Effect.catchTags` 列出需要报告的错误标签，并在分支中用 `toCliError` 转为 `CliError.UserError`。用 `cause` 保留原错误，用独立的 `userMessage` 指明失败阶段和可用的恢复动作。提示只使用适合写到终端的信息，由 `Command.run` 渲染。
-- 根据失败时已经完成的操作给出恢复入口。例如设备凭据保存失败时，提示在 Web 删除刚添加的设备后运行 `rabi login`。设备凭据已保存而 daemon 启动失败时，提示运行 `rabi restart`。按 [测试规范](tests.md#结构敏感性审查) 验证错误、恢复入口和失败后的状态。
+- 根据失败时已经完成的操作给出恢复入口。例如设备凭据保存失败时，提示运行 `rabi login` 重试。设备凭据已保存而 daemon 启动失败时，提示运行 `rabi restart`。按 [测试规范](tests.md#结构敏感性审查) 验证错误、恢复入口和失败后的状态。

@@ -1,6 +1,6 @@
 # Rabi 架构与仓库布局
 
-Rabi 在云端保存任务状态并推进 Agent Loop，在用户授权的设备和工作区内执行操作。Web 提供任务交互和设备管理。 [产品需求](../PRD.md) · [领域术语](../GLOSSARY.md)
+Rabi 的首版设计在云端保存任务状态并推进 Agent Loop，在用户授权的设备和工作区内执行操作。Web 负责呈现任务交互和设备管理。 [产品需求](../PRD.md) · [领域术语](../GLOSSARY.md)
 
 ## 首版仓库布局
 
@@ -11,8 +11,10 @@ apps/
   server/
     src/
       handlers/
-      harness/
+      http/
+      services/
       db/
+      harness/  # 规划
   web/
   executor/
 packages/
@@ -31,8 +33,8 @@ docs/
   standards/
 ```
 
-- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`harness` 推进 Agent Loop，`db` 维护数据库连接与表定义。
-- `apps/web` 使用 React 和 Vite，提供聊天、任务进度和设备管理界面。
+- `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`db` 维护数据库连接与表定义，规划中的 `harness` 负责推进 Agent Loop。
+- `apps/web` 使用 React 和 Vite。首版规划包含聊天、任务进度和设备管理界面。
 - `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](design/executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
 
@@ -66,7 +68,7 @@ Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务�
 
 Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。服务端处理需要登录的请求时只读验证会话，再确定当前 Rabi 账号。会话从登录或最近一次主动续期起有效七天，到期后用户需要重新登录。 [Web 会话契约](database/web-auth-db.md#web-会话)
 
-Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](design/executor.md#连接与在线状态)
+设备接入设计由 Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。后续由 daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](design/executor.md#连接与在线状态)
 
 ## 云端后端与 Agent Harness
 
