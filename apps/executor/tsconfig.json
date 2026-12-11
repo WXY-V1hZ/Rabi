@@ -3,11 +3,8 @@
   "compilerOptions": {
     "module": "NodeNext",
     "types": ["node"],
-    "paths": {
-      "@/*": ["./src/*", "./src/*.ts"]
-    },
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["src", "tests", "vitest.config.ts"]
+  "include": ["src", "tests"]
 }

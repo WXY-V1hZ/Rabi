@@ -26,12 +26,20 @@ import { HttpApiError } from "effect/http-api";
 import { ChildProcessSpawner as Spawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { expectTypeOf } from "vitest";
-import { ApiClient } from "@/api";
-import { login } from "@/cli/login";
-import { Browser, BrowserOpenError } from "@/cli/services/Browser";
-import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
-import { Daemon, DaemonNotInstalled, DaemonOperationFailed } from "@/cli/services/Daemon";
-import { ExecutorConfig } from "@/config";
+import { ApiClient } from "../../../src/api.ts";
+import { login } from "../../../src/cli/login.ts";
+import { Browser, BrowserOpenError } from "../../../src/cli/services/Browser.ts";
+import {
+  Credential,
+  CredentialStore,
+  CredentialStoreError,
+} from "../../../src/cli/services/CredentialStore.ts";
+import {
+  Daemon,
+  DaemonNotInstalled,
+  DaemonOperationFailed,
+} from "../../../src/cli/services/Daemon.ts";
+import { ExecutorConfig } from "../../../src/config.ts";
 
 const serverUrl = new URL("https://rabi.example.test/gateway");
 const approvalUrl = "https://rabi.example.test/gateway/device/auth?userCode=ABCD1234";

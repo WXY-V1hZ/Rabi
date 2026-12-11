@@ -18,8 +18,12 @@ import {
   Schema,
   Sink,
 } from "effect";
-import { Credential, CredentialStore, CredentialStoreError } from "@/cli/services/CredentialStore";
-import { ExecutorConfig } from "@/config";
+import {
+  Credential,
+  CredentialStore,
+  CredentialStoreError,
+} from "../../../src/cli/services/CredentialStore.ts";
+import { ExecutorConfig } from "../../../src/config.ts";
 
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
 const currentToken = "a".repeat(64);

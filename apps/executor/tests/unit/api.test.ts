@@ -1,8 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ApiClient } from "@/api";
-import { ExecutorConfig } from "@/config";
+import { ApiClient } from "../../src/api.ts";
+import { ExecutorConfig } from "../../src/config.ts";
 
 it.effect("校验设备凭据时漏传 token 会在发出请求前触发 defect", () =>
   Effect.gen(function* () {

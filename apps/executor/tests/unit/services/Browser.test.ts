@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import open from "open";
 import { vi } from "vitest";
-import { Browser, BrowserOpenError } from "@/cli/services/Browser";
+import { Browser, BrowserOpenError } from "../../../src/cli/services/Browser.ts";
 
 vi.mock("open", () => ({ default: vi.fn() }));
 
