@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { CurrentUserId, RabiApi, UserId, WebAuth, WebLoginError } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Data, Duration, Effect, Option, Redacted, Schema } from "effect";
@@ -14,16 +14,6 @@ import * as oauth from "oauth4webapi";
 import { WebAuthConfig } from "../config.ts";
 import { Db } from "../db/index.ts";
 import { oauthIdentities, oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
-import {
-  clearWebSessionCookie,
-  newWebToken,
-  readWebSessionToken,
-  sessionExpiry,
-  setWebSessionCookie,
-  webCookieOptions,
-  webTokenDigest,
-  webTokenPattern,
-} from "../webSession.ts";
 
 const provider = "github";
 const githubServer = {
@@ -34,6 +24,40 @@ const githubServer = {
 const callbackPath = WebAuth.endpoints.githubCallback.path;
 const redirectHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
 const loginAttemptSeconds = 10 * 60;
+const sessionSeconds = 7 * 24 * 60 * 60;
+
+export const sessionExpiry = sql`clock_timestamp() + make_interval(secs => ${sessionSeconds})`;
+
+const newWebToken = () => randomBytes(32).toString("base64url");
+const webTokenPattern = /^[A-Za-z0-9_-]{43}$/;
+export const webTokenDigest = (token: string) => createHash("sha256").update(token).digest();
+
+const webCookieOptions = (secure: boolean, path: string) =>
+  ({ httpOnly: true, secure, sameSite: "lax", path }) as const;
+
+const sessionCookieName = (secure: boolean) => (secure ? "__Host-rabi-session" : "rabi-session");
+
+export function readWebSessionToken(cookies: Readonly<Record<string, string>>, secure: boolean) {
+  const token = cookies[sessionCookieName(secure)];
+  return token !== undefined && webTokenPattern.test(token) ? token : undefined;
+}
+
+export const setWebSessionCookie = (
+  response: HttpServerResponse.HttpServerResponse,
+  token: string,
+  secure: boolean,
+) =>
+  HttpServerResponse.setCookie(response, sessionCookieName(secure), token, {
+    ...webCookieOptions(secure, "/"),
+    maxAge: Duration.seconds(sessionSeconds),
+  }).pipe(Effect.orDie);
+
+const clearWebSessionCookie = (response: HttpServerResponse.HttpServerResponse, secure: boolean) =>
+  HttpServerResponse.expireCookie(
+    response,
+    sessionCookieName(secure),
+    webCookieOptions(secure, "/"),
+  ).pipe(Effect.orDie);
 
 const GitHubProfile = Schema.Struct({
   id: Schema.Int.check(Schema.isGreaterThan(0)),

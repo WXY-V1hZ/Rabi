@@ -12,7 +12,7 @@ import {
   sessionExpiry,
   setWebSessionCookie,
   webTokenDigest,
-} from "./webSession.ts";
+} from "./handlers/webAuth.ts";
 
 export const WebPairingRateLimitLayer = Layer.effect(
   WebPairingRateLimit,
