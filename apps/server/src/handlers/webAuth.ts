@@ -41,7 +41,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
     return handlers.handleAll({
       githubLogin: Effect.fnUntraced(function* ({ query }) {
         const { authorizationUrl, state, browserNonce } = yield* webAuth
-          .beginLogin({ provider: "github", redirectUri, userCode: query.userCode })
+          .beginLogin({ redirectUri, userCode: query.userCode })
           .pipe(
             Effect.catchTag("OAuthLoginError", () =>
               Effect.fail(new HttpApiError.ServiceUnavailable()),
@@ -70,7 +70,6 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
 
         return yield* webAuth
           .completeLogin({
-            provider: "github",
             redirectUri,
             state,
             browserNonce: request.cookies[cookieName],

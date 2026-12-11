@@ -1,24 +1,21 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createPool } from "drizzle-orm/postgres/client";
-import { ConfigProvider, Effect, Layer } from "effect";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
-import { ServerConfig } from "../../src/config.ts";
-import { Db } from "../../src/db/index.ts";
-import { OAuthProviderService } from "../../src/services/OAuthProvider/index.ts";
-import { OAuthLoginError } from "../../src/services/OAuthProvider/provider.ts";
-import { WebAuthService } from "../../src/services/WebAuth.ts";
 
 const serverRoot = new URL("../../", import.meta.url);
 const serverEntry = fileURLToPath(new URL("src/index.ts", serverRoot));
 const githubFixture = new URL("./fixtures/github.ts", import.meta.url).href;
 const authPath = "/api/user/auth";
 
-async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void) {
+async function openTestServer(
+  onCleanup: (cleanup: () => Promise<void>) => void,
+  { githubConfigured = true } = {},
+) {
   const dbUrl = new URL(
     process.env.RABI_TEST_DATABASE_URL ?? "postgres://rabi:rabi_dev@127.0.0.1:5432/rabi",
   );
@@ -45,8 +42,8 @@ async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void)
     DATABASE_URL: dbUrl.href,
     RABI_SERVER_PORT: String(address.port),
     RABI_WEB_ORIGIN: origin,
-    RABI_GITHUB_CLIENT_ID: "test-client",
-    RABI_GITHUB_CLIENT_SECRET: "test-secret",
+    RABI_GITHUB_CLIENT_ID: githubConfigured ? "test-client" : undefined,
+    RABI_GITHUB_CLIENT_SECRET: githubConfigured ? "test-secret" : undefined,
   };
   // Exercise database setup with production settings and no configured Web origin.
   await promisify(execFile)("pnpm", ["db:push", "--output", "json"], {
@@ -89,7 +86,7 @@ async function openTestServer(onCleanup: (cleanup: () => Promise<void>) => void)
 
   const db = createPool(dbUrl.href);
   onCleanup(() => db.end());
-  return { origin, request, db, databaseUrl: dbUrl.href };
+  return { origin, request, db };
 }
 
 function cookieHeader(response: Response, namePrefix: string) {
@@ -107,6 +104,25 @@ function tokenDigest(cookie: string) {
     .update(cookie.slice(cookie.indexOf("=") + 1))
     .digest("hex");
 }
+
+it("未配置 GitHub 凭据时，登录返回 503 且不创建登录尝试", async ({ onTestFinished }) => {
+  const cleanup: Array<() => Promise<void>> = [];
+  onTestFinished(async () => {
+    for (const action of cleanup.toReversed()) await action();
+  });
+  const server = await openTestServer((action) => cleanup.push(action), {
+    githubConfigured: false,
+  });
+
+  const response = await server.request(`${authPath}/github/login`);
+  expect(response.status).toBe(503);
+  expect(await response.text()).toBe("");
+  expect(response.headers.getSetCookie()).toEqual([]);
+  const attempts = await server.db.query("select state from oauth_login_attempts", [], {
+    mode: "object",
+  });
+  expect(attempts.rows).toEqual([]);
+}, 15_000);
 
 describe("Web 登录", () => {
   let server: Awaited<ReturnType<typeof openTestServer>>;
@@ -313,64 +329,27 @@ describe("Web 登录", () => {
   });
 
   it("不同提供方的相同用户 ID 对应不同账号，账号接口返回实际提供方", async () => {
-    await signIn("108:octocat");
-
-    const identity = {
-      provider: "test-provider",
-      providerUserId: "108",
-      providerUsername: "test-user",
-    };
-    const providers = Layer.succeed(OAuthProviderService, {
-      resolve: (provider) =>
-        provider === identity.provider
-          ? Effect.succeed({
-              provider,
-              beginLogin: () =>
-                Effect.succeed({
-                  authorizationUrl: new URL("https://provider.example.test/authorize"),
-                  codeVerifier: "a".repeat(43),
-                }),
-              completeLogin: () => Effect.succeed(identity),
-            })
-          : Effect.fail(new OAuthLoginError({ reason: "unavailable" })),
-    });
-    const db = Db.layer.pipe(
-      Layer.provide(ServerConfig.layer),
-      Layer.provide(
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { DATABASE_URL: server.databaseUrl } })),
-      ),
+    await server.db.execute(
+      "insert into users (id, provider, provider_user_id, provider_username) values ($1, $2, $3, $4)",
+      [randomUUID(), "test-provider", "108", "test-user"],
     );
-    const webAuth = WebAuthService.layerWithoutDependencies.pipe(Layer.provide([db, providers]));
-    const token = await Effect.runPromise(
-      Effect.gen(function* () {
-        const service = yield* WebAuthService;
-        const provider = identity.provider;
-        const redirectUri = `${server.origin}${authPath}/test-provider/callback`;
-        const { state, browserNonce } = yield* service.beginLogin({ provider, redirectUri });
-        const parameters = new URLSearchParams({ state, code: "test-code" });
-        const { token } = yield* service.completeLogin({
-          provider,
-          redirectUri,
-          state,
-          browserNonce,
-          parameters,
-        });
-        return token;
-      }).pipe(Effect.provide(webAuth)),
-    );
+    const cookie = await signIn("108:octocat");
 
-    const response = await auth("/account", { headers: { cookie: `rabi-session=${token}` } });
+    const response = await auth("/account", { headers: { cookie } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      provider: identity.provider,
-      providerUsername: identity.providerUsername,
-    });
+    expect(await response.json()).toEqual({ provider: "github", providerUsername: "octocat" });
     const result = await server.db.query(
-      "select count(*) = 2 as separate_accounts from users where provider_user_id = $1",
-      [identity.providerUserId],
+      "select provider, provider_username from users where provider_user_id = $1",
+      ["108"],
       { mode: "object" },
     );
-    expect(result.rows).toEqual([{ separate_accounts: true }]);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows).toEqual(
+      expect.arrayContaining([
+        { provider: "github", provider_username: "octocat" },
+        { provider: "test-provider", provider_username: "test-user" },
+      ]),
+    );
   });
 
   it("退出只撤销当前会话，拒绝其他来源发起的退出，并可重复执行", async () => {

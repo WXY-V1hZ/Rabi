@@ -11,3 +11,11 @@
 | `oauth4webapi`          | 基于标准 Web API 的 OAuth 2.0 和 OpenID Connect 客户端。支持验证授权回调、PKCE、授权码交换和解析令牌响应，可从 Effect 边界调用，Rabi 继续用现有数据库服务持有账号和会话。 [API 参考](https://github.com/panva/oauth4webapi/blob/main/docs/README.md#authorization-code-grant)                                                                                                                                                                                                                          |
 
 首版服务端使用 `oauth4webapi` 执行 OAuth 协议操作，并用 Effect 组织 GitHub 用户资料读取、Cookie、会话续期和请求鉴权。项目集成测试用 GitHub 响应替身验证服务端流程，真实 GitHub OAuth App 联调待完成。 [Web 登录验证](../database/web-auth-db.md#验证)
+
+## OAuth 提供方的依赖注入
+
+首版的登录和回调路由已选定 GitHub。Web 登录通过 `Context.Service` 直接依赖 GitHub OAuth，配置和 HTTP Client 由 Layer 在构造时提供。凭据缺省时，登录操作返回 `unavailable`。Web 登录流程用 GitHub 标识匹配登录尝试并写入 Rabi 账号，OAuth 服务返回它确认的用户 ID 和用户名。 [Effect Layer 构造](https://effect.website/docs/v4/requirements-management/layers#defining-services-with-contextservice) · [项目错误处理规范](../standards/effect-errors.md) · [Web 登录流程](../database/web-auth-db.md)
+
+引入多个提供方且确实需要按名称选择时，可从 `Schema.Literals` 派生提供方名称的联合类型，将 HTTP 路径参数交给 HttpApi 解码。内部按该类型分派，用 `Record<ProviderId, …>` 检查表覆盖全部已知提供方，或用 `Match.exhaustive` 检查分支。配置缺省仍可由每个提供方的 `Option` 表达。 [Effect Schema 字面量联合](https://effect.website/docs/v4/schema/basic-usage#union-of-literals) · [HttpApiEndpoint](https://effect.website/docs/v4/api/effect/http-api/HttpApiEndpoint) · [Effect 4.2.0 Match 源码](https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/Match.ts)
+
+Effect 4.2.0 的 `LayerMap.fromRecord` 从 Layer 表的键推导允许的键类型。它适用于按键获取、缓存及释放独立资源的场景，在该版本标记为 `unstable`。首版 GitHub OAuth 复用已注入的 HTTP Client，直接注入服务即可满足构造和生命周期需求。 [Effect 4.2.0 LayerMap 源码](https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/LayerMap.ts) · [Effect LayerMap API](https://effect.website/docs/v4/api/effect/LayerMap#fromrecord)

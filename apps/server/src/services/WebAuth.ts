@@ -5,12 +5,13 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import { Db } from "../db/index.ts";
 import { oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
-import { OAuthProviderService } from "./OAuthProvider/index.ts";
-import type { OAuthIdentity, OAuthLoginError } from "./OAuthProvider/provider.ts";
+import { GithubOAuth } from "./GithubOAuth.ts";
+import type { GithubIdentity, OAuthLoginError } from "./GithubOAuth.ts";
 
 export const loginAttemptSeconds = 10 * 60;
 export const sessionSeconds = 7 * 24 * 60 * 60;
 
+const githubProvider = "github";
 const sessionExpiry = sql`clock_timestamp() + make_interval(secs => ${sessionSeconds})`;
 const newWebToken = () => randomBytes(32).toString("base64url");
 const webTokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -33,10 +34,10 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
   {
     make: Effect.gen(function* () {
       const db = yield* Db;
-      const providers = yield* OAuthProviderService;
+      const github = yield* GithubOAuth;
 
       const signIn = Effect.fnUntraced(function* (
-        { provider, providerUserId, providerUsername }: OAuthIdentity,
+        { providerUserId, providerUsername }: GithubIdentity,
         token: string,
       ) {
         yield* db
@@ -47,7 +48,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
                   .insert(users)
                   .values({
                     id: UserId.make(randomUUID()),
-                    provider,
+                    provider: githubProvider,
                     providerUserId,
                     providerUsername,
                   })
@@ -73,18 +74,15 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
 
       return {
         beginLogin: Effect.fnUntraced(function* ({
-          provider,
           redirectUri,
           userCode,
         }: {
-          provider: string;
           redirectUri: string;
           userCode?: typeof UserCode.Type;
         }) {
-          const strategy = yield* providers.resolve(provider);
           const state = newWebToken();
           const browserNonce = newWebToken();
-          const { authorizationUrl, codeVerifier } = yield* strategy.beginLogin({
+          const { authorizationUrl, codeVerifier } = yield* github.beginLogin({
             state,
             redirectUri,
           });
@@ -93,7 +91,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             .insert(oauthLoginAttempts)
             .values({
               state,
-              provider,
+              provider: githubProvider,
               browserNonceDigest: webTokenDigest(browserNonce),
               codeVerifier,
               pairingUserCode: userCode ?? null,
@@ -104,13 +102,11 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
           return { authorizationUrl, state, browserNonce };
         }),
         completeLogin: Effect.fnUntraced(function* ({
-          provider,
           redirectUri,
           state,
           browserNonce,
           parameters,
         }: {
-          provider: string;
           redirectUri: string;
           state: string;
           browserNonce: string | undefined;
@@ -129,7 +125,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             .where(
               and(
                 eq(oauthLoginAttempts.state, state),
-                eq(oauthLoginAttempts.provider, provider),
+                eq(oauthLoginAttempts.provider, githubProvider),
                 eq(oauthLoginAttempts.browserNonceDigest, webTokenDigest(browserNonce)),
                 gt(oauthLoginAttempts.expiresAt, sql`clock_timestamp()`),
               ),
@@ -142,15 +138,9 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
           if (attempt === undefined) return yield* new InvalidLoginAttempt();
 
           const { codeVerifier, userCode } = attempt;
-          const identity = yield* providers.resolve(provider).pipe(
-            Effect.flatMap((strategy) =>
-              strategy.completeLogin({ state, redirectUri, parameters, codeVerifier }),
-            ),
-            Effect.mapError(({ reason }) => new WebLoginFailed({ reason, userCode })),
-          );
-          if (identity.provider !== provider) {
-            return yield* Effect.die(new Error("OAuth strategy returned a different provider"));
-          }
+          const identity = yield* github
+            .completeLogin({ state, redirectUri, parameters, codeVerifier })
+            .pipe(Effect.mapError(({ reason }) => new WebLoginFailed({ reason, userCode })));
 
           const token = newWebToken();
           yield* signIn(identity, token);
@@ -206,6 +196,6 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
 ) {
   static readonly layerWithoutDependencies = Layer.effect(this, this.make);
   static readonly layer = this.layerWithoutDependencies.pipe(
-    Layer.provide([Db.layer, OAuthProviderService.layer]),
+    Layer.provide([Db.layer, GithubOAuth.layer]),
   );
 }

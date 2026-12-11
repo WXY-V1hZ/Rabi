@@ -43,7 +43,7 @@ docs/
 `apps/server` 的应用 Service 集中在 `src/services/`。文件名或目录名采用首字母大写的驼峰命名（PascalCase），取 Service 类名去掉 `Service` 后缀后的部分，并沿用其中的缩写大小写。
 
 - 单文件 Service 使用 `src/services/{ServiceName}.ts`，例如 `src/services/WebAuth.ts`。
-- 多文件 Service 使用 `src/services/{ServiceName}/index.ts` 作为入口，类型、策略等配套文件放在同一目录，例如 `src/services/OAuthProvider/`。
+- 多文件 Service 使用 `src/services/{ServiceName}/index.ts` 作为入口，配套文件放在同一目录。
 
 数据库接入位于 `src/db/`，服务端配置位于 `src/config.ts`。HTTP 适配代码位于 `src/handlers/` 和 `src/http/`。
 
