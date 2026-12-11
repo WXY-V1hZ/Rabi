@@ -2,7 +2,6 @@ import { CurrentUserId, RabiApi, UserId, WebSessionAuth } from "@rabi/contracts"
 import { ConfigProvider, Duration, Effect, Layer, Ref } from "effect";
 import { HttpServer } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiTest } from "effect/http-api";
-import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
 import { expect, it } from "vitest";
 import { ServerConfig } from "../../src/config.ts";
@@ -17,9 +16,7 @@ const config = ServerConfig.layer.pipe(
     ),
   ),
 );
-const rateLimit = WebPairingRateLimitLayer.pipe(
-  Layer.provide([config, RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))]),
-);
+const rateLimit = WebPairingRateLimitLayer.pipe(Layer.provide(config));
 
 const firstUser = UserId.make("7c19424f-07c7-4cca-9469-107daf8d69b2");
 const secondUser = UserId.make("e08b69fb-bc39-4915-ad3e-ad5fe99cd177");

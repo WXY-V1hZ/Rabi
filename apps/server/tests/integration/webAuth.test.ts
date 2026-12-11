@@ -340,7 +340,7 @@ describe("Web 登录", () => {
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: { DATABASE_URL: server.databaseUrl } })),
       ),
     );
-    const webAuth = WebAuthService.layer.pipe(Layer.provide([db, providers]));
+    const webAuth = WebAuthService.layerWithoutDependencies.pipe(Layer.provide([db, providers]));
     const token = await Effect.runPromise(
       Effect.gen(function* () {
         const service = yield* WebAuthService;

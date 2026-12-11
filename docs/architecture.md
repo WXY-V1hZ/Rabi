@@ -47,6 +47,8 @@ docs/
 
 数据库接入位于 `src/db/`，服务端配置位于 `src/config.ts`。HTTP 适配代码位于 `src/handlers/` 和 `src/http/`。
 
+Service 和路由组在所在模块装配固定的依赖。服务端入口组合路由组、共享启动配置和 HTTP 运行时。 [Effect 依赖注入规范](standards/effect-dependencies.md)
+
 ## 本地数据库
 
 本地开发初始化和更新表结构统一使用 `drizzle-kit push`，将当前表定义直接应用到 PostgreSQL。在仓库根目录启动数据库，等 PostgreSQL 就绪后执行第二条命令。以下以 Podman 为例。 [Compose 配置](../compose.yml)

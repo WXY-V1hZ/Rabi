@@ -1,78 +1,81 @@
 import { CurrentUserId, PairingUnavailable, RabiApi } from "@rabi/contracts";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { Db } from "../db/index.ts";
 import { devicePairings } from "../db/schema.ts";
+import { WebPairingRateLimitLayer, WebSessionAuthLayer } from "../midwares.ts";
 
 const pairingHasNotExpired = gt(devicePairings.expiresAt, sql`clock_timestamp()`);
 
 export const DeviceHandlers = HttpApiBuilder.group(RabiApi, "device", (handlers) =>
-  handlers.handleAll({
-    preview: Effect.fnUntraced(function* ({ payload }) {
-      const db = yield* Db;
-      const [pairing] = yield* db
-        .select({ deviceName: devicePairings.deviceName })
-        .from(devicePairings)
-        .where(
-          and(
-            eq(devicePairings.userCode, payload.userCode),
-            isNull(devicePairings.approvedUserId),
-            pairingHasNotExpired,
-          ),
-        )
-        .pipe(Effect.orDie);
+  Effect.gen(function* () {
+    const db = yield* Db;
 
-      if (pairing === undefined) return yield* new PairingUnavailable({});
-      return pairing;
-    }),
-    approve: Effect.fnUntraced(function* ({ payload: { userCode, deviceName } }) {
-      const db = yield* Db;
-      const userId = yield* CurrentUserId;
-      const pairingByCode = eq(devicePairings.userCode, userCode);
+    return handlers.handleAll({
+      preview: Effect.fnUntraced(function* ({ payload }) {
+        const [pairing] = yield* db
+          .select({ deviceName: devicePairings.deviceName })
+          .from(devicePairings)
+          .where(
+            and(
+              eq(devicePairings.userCode, payload.userCode),
+              isNull(devicePairings.approvedUserId),
+              pairingHasNotExpired,
+            ),
+          )
+          .pipe(Effect.orDie);
 
-      yield* db
-        .transaction(
-          (tx) =>
-            Effect.gen(function* () {
-              const [pairing] = yield* tx
-                .select({
-                  approvedUserId: devicePairings.approvedUserId,
-                  deviceName: devicePairings.deviceName,
-                })
-                .from(devicePairings)
-                .where(pairingByCode)
-                .for("update");
+        if (pairing === undefined) return yield* new PairingUnavailable({});
+        return pairing;
+      }),
+      approve: Effect.fnUntraced(function* ({ payload: { userCode, deviceName } }) {
+        const userId = yield* CurrentUserId;
+        const pairingByCode = eq(devicePairings.userCode, userCode);
 
-              if (pairing === undefined) return yield* new PairingUnavailable({});
+        yield* db
+          .transaction(
+            (tx) =>
+              Effect.gen(function* () {
+                const [pairing] = yield* tx
+                  .select({
+                    approvedUserId: devicePairings.approvedUserId,
+                    deviceName: devicePairings.deviceName,
+                  })
+                  .from(devicePairings)
+                  .where(pairingByCode)
+                  .for("update");
 
-              // 等待行锁期间，配对可能已经过期。取得锁后再检查有效期。
-              const unexpiredPairing = and(pairingByCode, pairingHasNotExpired);
-              if (pairing.approvedUserId === null) {
-                const [approved] = yield* tx
-                  .update(devicePairings)
-                  .set({ approvedUserId: userId, deviceName })
-                  .where(unexpiredPairing)
-                  .returning({ userCode: devicePairings.userCode });
+                if (pairing === undefined) return yield* new PairingUnavailable({});
 
-                if (approved === undefined) return yield* new PairingUnavailable({});
-                return;
-              }
+                // 等待行锁期间，配对可能已经过期。取得锁后再检查有效期。
+                const unexpiredPairing = and(pairingByCode, pairingHasNotExpired);
+                if (pairing.approvedUserId === null) {
+                  const [approved] = yield* tx
+                    .update(devicePairings)
+                    .set({ approvedUserId: userId, deviceName })
+                    .where(unexpiredPairing)
+                    .returning({ userCode: devicePairings.userCode });
 
-              if (pairing.approvedUserId !== userId || pairing.deviceName !== deviceName) {
-                return yield* new PairingUnavailable({});
-              }
+                  if (approved === undefined) return yield* new PairingUnavailable({});
+                  return;
+                }
 
-              const [existingApproval] = yield* tx
-                .select({ userCode: devicePairings.userCode })
-                .from(devicePairings)
-                .where(unexpiredPairing);
+                if (pairing.approvedUserId !== userId || pairing.deviceName !== deviceName) {
+                  return yield* new PairingUnavailable({});
+                }
 
-              if (existingApproval === undefined) return yield* new PairingUnavailable({});
-            }),
-          { isolationLevel: "read committed" },
-        )
-        .pipe(Effect.catchTags({ EffectDrizzleQueryError: Effect.die, SqlError: Effect.die }));
-    }),
+                const [existingApproval] = yield* tx
+                  .select({ userCode: devicePairings.userCode })
+                  .from(devicePairings)
+                  .where(unexpiredPairing);
+
+                if (existingApproval === undefined) return yield* new PairingUnavailable({});
+              }),
+            { isolationLevel: "read committed" },
+          )
+          .pipe(Effect.catchTags({ EffectDrizzleQueryError: Effect.die, SqlError: Effect.die }));
+      }),
+    });
   }),
-);
+).pipe(Layer.provide([Db.layer, WebSessionAuthLayer, WebPairingRateLimitLayer]));

@@ -204,5 +204,8 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
     }),
   },
 ) {
-  static readonly layer = Layer.effect(this, this.make);
+  static readonly layerWithoutDependencies = Layer.effect(this, this.make);
+  static readonly layer = this.layerWithoutDependencies.pipe(
+    Layer.provide([Db.layer, OAuthProviderService.layer]),
+  );
 }

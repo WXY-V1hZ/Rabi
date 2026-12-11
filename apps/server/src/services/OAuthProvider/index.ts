@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option } from "effect";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { ServerConfig } from "../../config.ts";
 import { makeGitHubOAuthProvider } from "./github.ts";
 import { OAuthLoginError } from "./provider.ts";
@@ -31,5 +31,5 @@ export class OAuthProviderService extends Context.Service<OAuthProviderService>(
     }),
   },
 ) {
-  static readonly layer = Layer.effect(this, this.make);
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer));
 }

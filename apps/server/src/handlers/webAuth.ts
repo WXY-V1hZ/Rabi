@@ -1,6 +1,6 @@
 import { CurrentUserId, RabiApi, WebAuth } from "@rabi/contracts";
 import type { WebLoginError } from "@rabi/contracts";
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { ServerConfig } from "../config.ts";
@@ -9,6 +9,7 @@ import {
   setWebSessionCookie,
   webCookieOptions,
 } from "../http/webAuthCookies.ts";
+import { WebSessionAuthLayer } from "../midwares.ts";
 import { loginAttemptSeconds, WebAuthService } from "../services/WebAuth.ts";
 
 const callbackPath = WebAuth.endpoints.githubCallback.path;
@@ -118,4 +119,4 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
       }),
     });
   }),
-);
+).pipe(Layer.provide([WebAuthService.layer, WebSessionAuthLayer]));

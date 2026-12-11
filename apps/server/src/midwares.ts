@@ -33,7 +33,7 @@ export const WebPairingRateLimitLayer = Layer.effect(
         return yield* next;
       });
   }),
-);
+).pipe(Layer.provide(RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))));
 
 export const WebSessionAuthLayer = Layer.effect(
   WebSessionAuth,
@@ -55,4 +55,4 @@ export const WebSessionAuthLayer = Layer.effect(
         return yield* next.pipe(Effect.provideService(CurrentUserId, session.value.userId));
       });
   }),
-);
+).pipe(Layer.provide(WebAuthService.layer));
