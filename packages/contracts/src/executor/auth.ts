@@ -56,6 +56,7 @@ const check = HttpApiEndpoint.get("check", "/check", {
   error: TooManyRequests,
 }).middleware(DeviceAuth);
 
+// TODO: ExecutorAuthRateLimiter
 export const ExecutorAuth = HttpApiGroup.make("executorAuth")
   .add(pair, token, check)
   .prefix("/auth");
