@@ -1,10 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { createRouter, RouterProvider } from "@tanstack/react-router";
+import { routeTree } from "./router";
+import "./style.css";
+
+const router = createRouter({ routeTree });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <main>
-      <h1>Rabi</h1>
-    </main>
+    <RouterProvider router={router} />
   </StrictMode>,
 );

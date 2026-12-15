@@ -2,6 +2,7 @@
   "name": "rabi",
   "private": true,
   "scripts": {
+    "web": "pnpm --filter @rabi/web dev",
     "cli": "pnpm --filter @rabi/executor cli",
     "test": "pnpm -r --no-bail run test",
     "typecheck": "pnpm -r --no-bail run typecheck",
