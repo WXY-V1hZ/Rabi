@@ -1,11 +1,47 @@
-import { CurrentUserId, RateLimited, WebPairingRateLimit, WebSessionAuth } from "@rabi/contracts";
-import { Duration, Effect, Layer, Option } from "effect";
+import {
+  CurrentDeviceId,
+  CurrentUserId,
+  DeviceAccessToken,
+  DeviceAuth,
+  InvalidDeviceCredential,
+  RateLimited,
+  WebPairingRateLimit,
+  WebSessionAuth,
+} from "@rabi/contracts";
+import { eq } from "drizzle-orm";
+import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { RateLimiter } from "effect/persistence";
 import { ServerConfig } from "./config.ts";
+import { Db } from "./db/index.ts";
+import { devices } from "./db/schema.ts";
 import { sessionCookieName } from "./http/webAuthCookies.ts";
 import { WebAuthService } from "./services/WebAuth.ts";
+import { decodeSecret, secretDigest } from "./utils.ts";
+
+export const DeviceAuthLayer = Layer.effect(
+  DeviceAuth,
+  Effect.gen(function* () {
+    const db = yield* Db;
+    return {
+      bearer: (httpEffect, { credential }) =>
+        Effect.gen(function* () {
+          const token = Redacted.value(credential);
+          if (!Schema.is(DeviceAccessToken.from)(token)) {
+            return yield* new InvalidDeviceCredential({});
+          }
+          const [device] = yield* db
+            .select({ id: devices.id })
+            .from(devices)
+            .where(eq(devices.accessTokenDigest, secretDigest(decodeSecret(token))))
+            .pipe(Effect.orDie);
+          if (device === undefined) return yield* new InvalidDeviceCredential({});
+          return yield* Effect.provideService(httpEffect, CurrentDeviceId, device.id);
+        }),
+    };
+  }),
+).pipe(Layer.provide(Db.layer));
 
 export const WebPairingRateLimitLayer = Layer.effect(
   WebPairingRateLimit,

@@ -1,7 +1,7 @@
 import { HttpApiError, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api";
 import { Context, Data, Schema } from "effect";
 import { TooManyRequests } from "./errors.ts";
-import type { UserId } from "./schemas.ts";
+import { DeviceId, type UserId } from "./schemas.ts";
 
 const invalidTokenChallenge = 'Bearer error="invalid_token"';
 
@@ -31,7 +31,14 @@ const InvalidDeviceCredentialResponse = InvalidDeviceCredential.pipe(
 
 export class MissingDeviceAccessToken extends Data.TaggedError("MissingDeviceAccessToken") {}
 
-export class DeviceAuth extends HttpApiMiddleware.Service<DeviceAuth>()("DeviceAuth", {
+export class CurrentDeviceId extends Context.Service<CurrentDeviceId, typeof DeviceId.Type>()(
+  "CurrentDeviceId",
+) {}
+
+export class DeviceAuth extends HttpApiMiddleware.Service<
+  DeviceAuth,
+  { provides: CurrentDeviceId }
+>()("DeviceAuth", {
   requiredForClient: true,
   security: { bearer: HttpApiSecurity.bearer },
   error: InvalidDeviceCredentialResponse,
