@@ -39,7 +39,7 @@ globalThis.fetch = async (input, options) => {
     return Response.json({ id: Number(id), login });
   }
 
-  throw new Error("Unexpected outbound request in the Web authentication integration test");
+  throw new Error("Unexpected outbound request in the server integration tests");
 };
 
 const config = Layer.effect(
