@@ -28,7 +28,7 @@ GitHub 登录需要同时配置 `RABI_GITHUB_CLIENT_ID` 和 `RABI_GITHUB_CLIENT_
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /github/login`    | 浏览器导航入口。可带 `userCode`，格式错误时返回空响应 `400`。GitHub 凭据未配置时返回空响应 `503`。发起成功时设置登录绑定 Cookie，以 `302` 跳转到 GitHub。 |
 | `GET /github/callback` | 接收 GitHub 的 `state` 和授权结果。成功时设置 Web 会话 Cookie，以 `302` 返回设备确认页或首页。OAuth 流程失败时同样以 `302` 返回 Web 页面。                |
-| `GET /account`         | 有效会话返回 `200` 和 Rabi 账号资料，例如 `{ "provider": "github", "providerUsername": "octocat" }`。会话缺失或失效时返回空响应 `401`。                   |
+| `GET /account`         | 有效会话返回 `200` 和 Rabi 账号资料，包含 `userId`、`provider` 和 `providerUsername`。会话缺失或失效时返回空响应 `401`。                   |
 | `POST /renew`          | 续期当前 Web 会话并更新 Cookie，返回空响应 `204`。会话缺失或失效时返回空响应 `401`。                                                                      |
 | `POST /logout`         | 撤销当前浏览器的 Web 会话，清除会话 Cookie 并返回 `204`。会话缺失或失效时也清除 Cookie 并返回 `204`。请求带有不同来源的 `Origin` 时返回空响应 `403`。     |
 

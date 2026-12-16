@@ -1,12 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { UserId } from "@rabi/contracts";
 import type { UserCode } from "@rabi/contracts";
+import { UserId } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import { Db } from "../db/index.ts";
 import { oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
-import { GithubOAuth } from "./GithubOAuth.ts";
 import type { GithubIdentity, OAuthLoginError } from "./GithubOAuth.ts";
+import { GithubOAuth } from "./GithubOAuth.ts";
 
 export const loginAttemptSeconds = 10 * 60;
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -170,6 +170,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
         getAccount: Effect.fnUntraced(function* (userId: typeof UserId.Type) {
           const [identity] = yield* db
             .select({
+              userId: users.id,
               provider: users.provider,
               providerUsername: users.providerUsername,
             })

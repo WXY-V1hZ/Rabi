@@ -1,4 +1,4 @@
-import { CurrentUserId, PairingUnavailable, RabiApi } from "@rabi/contracts";
+import { AccountChanged, CurrentUserId, PairingUnavailable, RabiApi } from "@rabi/contracts";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -29,10 +29,12 @@ export const DeviceHandlers = HttpApiBuilder.group(RabiApi, "device", (handlers)
         if (pairing === undefined) return yield* new PairingUnavailable({});
         return pairing;
       }),
-      approve: Effect.fnUntraced(function* ({ payload: { userCode, deviceName } }) {
+      approve: Effect.fnUntraced(function* ({ payload: { userCode, deviceName, expectedUserId } }) {
         const userId = yield* CurrentUserId;
+        if (userId !== expectedUserId) {
+          return yield* new AccountChanged({});
+        }
         const pairingByCode = eq(devicePairings.userCode, userCode);
-
         yield* db
           .transaction(
             (tx) =>

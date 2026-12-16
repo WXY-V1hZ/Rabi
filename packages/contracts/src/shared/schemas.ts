@@ -17,6 +17,7 @@ export const DeviceAccessToken = Schema.RedactedFromValue(
 export const UserId = Schema.String.check(Schema.isUUID(4)).pipe(Schema.brand("UserId"));
 
 export const WebSessionIdentity = Schema.Struct({
+  userId: UserId,
   provider: Schema.NonEmptyString,
   providerUsername: Schema.NonEmptyString,
 });

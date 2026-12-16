@@ -73,8 +73,12 @@ describe("设备配对与设备凭据", () => {
     );
   }
 
-  function approve(userCode: string, deviceName: string, cookie: string) {
-    return postJson(`${userDevicePath}/approve`, { userCode, deviceName }, { cookie });
+  function approve(userCode: string, deviceName: string, user: { cookie: string; userId: string }) {
+    return postJson(
+      `${userDevicePath}/approve`,
+      { userCode, deviceName, expectedUserId: user.userId },
+      { cookie: user.cookie },
+    );
   }
 
   function redeem(deviceCode: string) {
@@ -164,12 +168,38 @@ describe("设备配对与设备凭据", () => {
     }
   });
 
+  it("切换账号后拒绝旧页面的批准，配对仍可由当前账号重新确认", async () => {
+    const original = await createWebUser();
+    const current = await createWebUser();
+    const pairing = await beginPairing("studio");
+    const response = await approve(pairing.userCode, "edited", {
+      cookie: current.cookie,
+      userId: original.userId,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ _tag: "AccountChanged" });
+    const visible = await preview(pairing.userCode, current.cookie);
+    expect(await visible.json()).toEqual({ deviceName: "studio" });
+    expect((await approve(pairing.userCode, "studio", current)).status).toBe(204);
+  });
+
+  it("批准请求缺少 expectedUserId 时返回 400", async () => {
+    const { cookie } = await createWebUser();
+    const { userCode } = await beginPairing("studio");
+    const response = await postJson(
+      `${userDevicePath}/approve`,
+      { userCode, deviceName: "studio" },
+      { cookie },
+    );
+    expect(response.status).toBe(400);
+  });
+
   it("批准配对后预览失效，并按原批准资料幂等响应", async () => {
     const user = await createWebUser();
     const otherUser = await createWebUser();
     const pairing = await beginPairing("studio");
 
-    const approved = await approve(pairing.userCode, "Workstation", user.cookie);
+    const approved = await approve(pairing.userCode, "Workstation", user);
     expect(approved.status).toBe(204);
     expect(await approved.text()).toBe("");
 
@@ -177,9 +207,9 @@ describe("设备配对与设备凭据", () => {
     expect(gone.status).toBe(404);
     expect(await gone.json()).toEqual({ _tag: "PairingUnavailable" });
 
-    expect((await approve(pairing.userCode, "Workstation", user.cookie)).status).toBe(204);
-    expect((await approve(pairing.userCode, "Other", user.cookie)).status).toBe(404);
-    expect((await approve(pairing.userCode, "Workstation", otherUser.cookie)).status).toBe(404);
+    expect((await approve(pairing.userCode, "Workstation", user)).status).toBe(204);
+    expect((await approve(pairing.userCode, "Other", user)).status).toBe(404);
+    expect((await approve(pairing.userCode, "Workstation", otherUser)).status).toBe(404);
 
     const result = await server.db.query(
       "select approved_user_id, device_name from device_pairings where user_code = $1",
@@ -195,8 +225,8 @@ describe("设备配对与设备凭据", () => {
     const pairing = await beginPairing("studio");
 
     const responses = await Promise.all([
-      approve(pairing.userCode, "studio", firstUser.cookie),
-      approve(pairing.userCode, "studio", secondUser.cookie),
+      approve(pairing.userCode, "studio", firstUser),
+      approve(pairing.userCode, "studio", secondUser),
     ]);
     const statuses = responses.map((response) => response.status).toSorted((a, b) => a - b);
     expect(statuses).toEqual([204, 404]);
@@ -216,7 +246,7 @@ describe("设备配对与设备凭据", () => {
   it("批准后兑换登记设备并返回一次性设备凭据", async () => {
     const user = await createWebUser();
     const pairing = await beginPairing("studio");
-    expect((await approve(pairing.userCode, "Workstation", user.cookie)).status).toBe(204);
+    expect((await approve(pairing.userCode, "Workstation", user)).status).toBe(204);
 
     const credentials = await redeemCredentials(Redacted.value(pairing.deviceCode));
     expect(credentials.deviceId).toMatch(
@@ -248,13 +278,13 @@ describe("设备配对与设备凭据", () => {
     const repeated = await redeem(Redacted.value(pairing.deviceCode));
     expect(repeated.status).toBe(404);
     expect(await repeated.json()).toEqual({ _tag: "PairingUnavailable" });
-    expect((await approve(pairing.userCode, "Workstation", user.cookie)).status).toBe(204);
+    expect((await approve(pairing.userCode, "Workstation", user)).status).toBe(204);
   });
 
   it("同一兑换码并发兑换只登记一台设备", async () => {
     const user = await createWebUser();
     const pairing = await beginPairing("studio");
-    expect((await approve(pairing.userCode, "studio", user.cookie)).status).toBe(204);
+    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
     const deviceCode = Redacted.value(pairing.deviceCode);
 
     const responses = await Promise.all([redeem(deviceCode), redeem(deviceCode)]);
@@ -281,7 +311,7 @@ describe("设备配对与设备凭据", () => {
     expect(previewResponse.status).toBe(404);
     expect(await previewResponse.json()).toEqual({ _tag: "PairingUnavailable" });
 
-    const approveResponse = await approve(pairing.userCode, "studio", user.cookie);
+    const approveResponse = await approve(pairing.userCode, "studio", user);
     expect(approveResponse.status).toBe(404);
     expect(await approveResponse.json()).toEqual({ _tag: "PairingUnavailable" });
 
@@ -300,7 +330,7 @@ describe("设备配对与设备凭据", () => {
   it("兑换事务失败时回滚设备登记与兑换码摘要，之后仍可重试", async ({ onTestFinished }) => {
     const user = await createWebUser();
     const pairing = await beginPairing("studio");
-    expect((await approve(pairing.userCode, "studio", user.cookie)).status).toBe(204);
+    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
     const deviceCode = Redacted.value(pairing.deviceCode);
 
     await server.db.execute(
@@ -342,7 +372,7 @@ describe("设备配对与设备凭据", () => {
   it("设备凭据校验返回设备 ID，并拒绝无效或已删除设备的凭据", async () => {
     const user = await createWebUser();
     const pairing = await beginPairing("studio");
-    expect((await approve(pairing.userCode, "studio", user.cookie)).status).toBe(204);
+    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
     const credentials = await redeemCredentials(Redacted.value(pairing.deviceCode));
     const accessToken = Redacted.value(credentials.accessToken);
 

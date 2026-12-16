@@ -16,7 +16,7 @@ apps/executor/
 
 ## 设备接入
 
-服务端已提供 Web 认证、配对预览和批准接口。CLI 已实现接入流程，集成测试使用服务端替身验证。完整接入仍需完成 Web 确认页，以及服务端的配对发起、兑换和设备凭据校验。以下为首版接入设计。 [Web 认证契约](../database/web-auth-db.md#http-契约)
+CLI 发起设备配对并轮询兑换，用户在 [Web 确认页](web-auth.md#设备确认页)核对账号和设备信息。服务端验证 Web 会话、记录批准结果，并在兑换时登记设备和签发设备凭据。 [Web 认证契约](../database/web-auth-db.md#http-契约)
 
 1. 用户运行 `rabi login`。CLI 使用已有凭据的 `accessToken` 向服务端校验，成功时提示设备已绑定并结束。设备尚无本地凭据或服务端拒绝该凭据时，CLI 发起限时配对，取得确认用的短码和仅供 CLI 使用的兑换秘密。CLI 打印确认链接并尝试打开默认浏览器。通过 SSH 操作时，用户可在另一台设备上打开链接。
 2. 用户在 Web 通过 GitHub 登录后回到原确认页。页面从 `GET /api/user/auth/account` 获取当前账号的 GitHub 用户名，并展示设备名和短码。设备名默认取本机 hostname，用户可在批准前修改。服务端用 `deviceId` 标识设备，同一机器上的不同操作系统账号分别登记为不同设备。 [Web 登录流程](../database/web-auth-db.md#web-登录)
@@ -35,7 +35,7 @@ apps/executor/
 | `POST /api/executor/auth/token` | `deviceCode`                        | `200`，待批准时返回 `status: "pending"`。成功兑换时返回 `status: "ok"`、`deviceId` 和 `accessToken` |
 | `GET /api/executor/auth/check`  | 无，使用 Bearer 设备凭据            | `200`，返回 `deviceId`                                                                              |
 | `POST /api/user/device/preview` | `userCode`                          | `200`，返回待批准配对的 `deviceName`                                                                |
-| `POST /api/user/device/approve` | `userCode`、用户确认的 `deviceName` | `204`，响应体为空                                                                                   |
+| `POST /api/user/device/approve` | `userCode`、用户确认的 `deviceName`、页面账号的 `expectedUserId` | `204`，响应体为空                                                                                   |
 
 - 确认链接使用服务端地址下的 `/device/auth?userCode=…`。服务端在每次预览和批准时验证当前 Web 会话。预览只对有效且待批准的配对返回发起时的设备名。首次批准需在配对仍有效且待批准时完成，服务端以批准请求的会话确定批准账号，并记录批准时提交的设备名。
 - 配对有效期内，同一账号用相同的设备名重发批准仍返回 `204`，CLI 已领取设备凭据时也适用。服务端比较去掉首尾空白后的设备名。由其他账号或使用不同设备名重发批准时返回 `404`，已有批准记录保持原样。首次兑换根据批准记录登记设备，配对兑换成功后再次请求兑换返回 `404`。
@@ -48,8 +48,9 @@ apps/executor/
 | `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                               | Web 提示修正输入。CLI 报告请求无效并结束命令                                                                                               |
 | `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                             | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对                                                                    |
 | `404 PairingUnavailable` | CLI 兑换码查不到、已过期或已兑换。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示运行 `rabi login` 重试。Web 提示本次配对已不可用。                                                                       |
+| `409 AccountChanged` | 批准请求的 `expectedUserId` 与当前 Web 会话账号不一致，配对保持不变 | Web 丢弃编辑过的设备名，重新获取账号和配对信息，由用户再次确认。 |
 
-预览和批准的 `400` 和 `401` 响应体为空。`404` 的 JSON 响应体为 `{ "_tag": "PairingUnavailable" }`。
+预览和批准的 `400` 和 `401` 响应体为空。`404` 的 JSON 响应体为 `{ "_tag": "PairingUnavailable" }`。`409` 的 JSON 响应体为 `{ "_tag": "AccountChanged" }`。
 
 ## 凭据与进程
 

@@ -205,7 +205,19 @@ describe("Web 登录", () => {
 
     const response = await auth("/account", { headers: { cookie } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ provider: "github", providerUsername: "renamed" });
+    const session = await server.db.query(
+      "select user_id from web_sessions where token_digest = decode($1, 'hex')",
+      [tokenDigest(cookie)],
+      { mode: "object" },
+    );
+    const account = (await response.json()) as { userId: unknown };
+    expect(account.userId).toEqual(expect.any(String));
+    expect(session.rows).toEqual([{ user_id: account.userId }]);
+    expect(account).toStrictEqual({
+      userId: account.userId,
+      provider: "github",
+      providerUsername: "renamed",
+    });
     expect(response.headers.getSetCookie()).toEqual([]);
     const current = await server.db.query(
       "select expires_at from web_sessions where token_digest = decode($1, 'hex')",
@@ -252,7 +264,19 @@ describe("Web 登录", () => {
 
     const response = await auth("/account", { headers: { cookie } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ provider: "github", providerUsername: "octocat" });
+    const session = await server.db.query(
+      "select user_id from web_sessions where token_digest = decode($1, 'hex')",
+      [tokenDigest(cookie)],
+      { mode: "object" },
+    );
+    const account = (await response.json()) as { userId: unknown };
+    expect(account.userId).toEqual(expect.any(String));
+    expect(session.rows).toEqual([{ user_id: account.userId }]);
+    expect(account).toStrictEqual({
+      userId: account.userId,
+      provider: "github",
+      providerUsername: "octocat",
+    });
     const result = await server.db.query(
       "select provider, provider_username from users where provider_user_id = $1",
       ["108"],
@@ -317,11 +341,18 @@ describe("Web 登录", () => {
       .execute(`insert into device_pairings (user_code, device_code_digest, device_name, expires_at)
       values ('TEST1234', decode(repeat('00', 32), 'hex'), 'Test device', clock_timestamp() + interval '5 minutes')`);
 
+    const accountResponse = await auth("/account", { headers: { cookie } });
+    expect(accountResponse.status).toBe(200);
+    const { userId } = (await accountResponse.json()) as { userId: string };
     const approve = (cookie: string) =>
       server.request("/api/user/device/approve", {
         method: "POST",
         headers: { "content-type": "application/json", cookie },
-        body: JSON.stringify({ userCode: "TEST1234", deviceName: "Test device" }),
+        body: JSON.stringify({
+          userCode: "TEST1234",
+          deviceName: "Test device",
+          expectedUserId: userId,
+        }),
       });
 
     expect((await approve("")).status).toBe(401);
