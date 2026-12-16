@@ -153,6 +153,17 @@ describe("设备配对与设备凭据", () => {
     expect(devices.rows).toEqual([{ count: 0 }]);
   });
 
+  it("同一账号可连续预览待批准的配对", async () => {
+    const user = await createWebUser();
+    const pairing = await beginPairing("studio");
+
+    for (let i = 0; i < 12; i++) {
+      const response = await preview(pairing.userCode, user.cookie);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ deviceName: "studio" });
+    }
+  });
+
   it("批准配对后预览失效，并按原批准资料幂等响应", async () => {
     const user = await createWebUser();
     const otherUser = await createWebUser();

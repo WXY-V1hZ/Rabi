@@ -53,7 +53,6 @@ export const login = Effect.fn("executor.login")(
       yield* Console.log(`授权地址：${authUrl.href}`);
       // 轮询获取 Token
       while (true) {
-        let interval = pairing.pollIntervalSeconds;
         const token = yield* api.auth
           .token({
             payload: {
@@ -61,12 +60,6 @@ export const login = Effect.fn("executor.login")(
             },
           })
           .pipe(
-            Effect.catchTag("RateLimited", (error) => {
-              interval = Math.max(interval, error.retryAfterSeconds);
-              return Effect.succeed({
-                status: "pending",
-              } as const);
-            }),
             Effect.catchReason("HttpClientError", "TransportError", () =>
               Effect.succeed({ status: "pending" } as const),
             ),
@@ -74,7 +67,7 @@ export const login = Effect.fn("executor.login")(
         if (token.status === "ok") {
           return token;
         }
-        yield* Effect.sleep(Duration.seconds(interval));
+        yield* Effect.sleep(Duration.seconds(pairing.pollIntervalSeconds));
       }
     }).pipe(
       Effect.timeoutOrElse({
@@ -104,7 +97,6 @@ export const login = Effect.fn("executor.login")(
     );
   },
   Effect.catchTags({
-    RateLimited: (error) => toCliError(`服务器繁忙，请 ${error.retryAfterSeconds} 秒后再试`)(error),
     SchemaError: toCliError("设备配对数据不符合协议，请检查 rabi 版本"),
     BadRequest: toCliError("服务端拒绝了设备请求，请检查网络状态"),
     HttpClientError: (error) =>

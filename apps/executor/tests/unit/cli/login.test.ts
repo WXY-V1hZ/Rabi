@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import { assertEquals } from "@effect/vitest/utils";
 import {
   PairingUnavailable,
-  RateLimited,
   type CheckResponse,
   type PairResponse,
   type TokenResponse,
@@ -72,8 +71,6 @@ const invalidCredential = () =>
     { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
   );
 const badRequest = () => new Response(null, { status: 400 });
-const rateLimited = (seconds: number) => () =>
-  new Response(null, { status: 429, headers: { "Retry-After": String(seconds) } });
 const unavailable = () => Response.json({ _tag: "PairingUnavailable" }, { status: 404 });
 const lostResponse = () => new Error("Connection closed before the response reached the device");
 
@@ -337,50 +334,15 @@ it.effect("浏览器唤起尚未完成时仍可领取设备凭据", () =>
   }),
 );
 
-it.effect.each([
-  { retryAfterSeconds: 2, expectedDelay: 5_000 },
-  { retryAfterSeconds: 8, expectedDelay: 8_000 },
-])(
-  "限流要求等待 $retryAfterSeconds 秒时，至少等待 $expectedDelay 毫秒后再次兑换",
-  ({ retryAfterSeconds, expectedDelay }) =>
-    Effect.gen(function* () {
-      const fixture = setup({
-        replies: [rateLimited(retryAfterSeconds), pending, approved],
-      });
-      const fiber = yield* Effect.forkChild(fixture.runLogin);
-
-      yield* fixture.waitForPairing;
-      yield* TestClock.adjust("25 seconds");
-      yield* Fiber.join(fiber);
-      const [limitedAt, pendingAt, approvedAt] = fixture.pollTimes;
-      assert.lengthOf(fixture.pollTimes, 3);
-      assert.isAtLeast(pendingAt - limitedAt, expectedDelay);
-      assert.isAtLeast(approvedAt - pendingAt, pairing.pollIntervalSeconds * 1_000);
-      assertEquals(fixture.readCredentials(), Option.some(credentials));
-    }),
-);
-
-it.effect.each([
-  {
-    scenario: "服务端一直返回待批准",
-    reply: pending,
-    maxPolls: undefined,
-  },
-  {
-    scenario: "限流等待超过配对有效期",
-    reply: rateLimited(30),
-    maxPolls: 1,
-  },
-])("配对到期即停止兑换并提示重新登录（$scenario）", ({ reply, maxPolls }) =>
+it.effect("服务端一直返回待批准时，配对到期即停止兑换并提示重新登录", () =>
   Effect.gen(function* () {
-    const fixture = setup({ repeatReply: reply });
+    const fixture = setup({ repeatReply: pending });
     const failure = yield* Effect.forkChild(Effect.flip(fixture.runLogin));
 
     yield* fixture.waitForPairing;
     yield* TestClock.adjust(24_999);
     assert.isUndefined(failure.pollUnsafe());
     assert.isNotEmpty(fixture.pollTimes);
-    if (maxPolls !== undefined) assert.isAtMost(fixture.pollTimes.length, maxPolls);
     const countBeforeExpiration = fixture.pollTimes.length;
 
     yield* TestClock.adjust(1);
@@ -404,21 +366,6 @@ it.effect("发起配对被服务端拒绝时报告请求无效并停止登录", 
     assert.deepEqual(fixture.openedUrls, []);
     assert.deepEqual(fixture.pollTimes, []);
     assert.ok(Option.isNone(fixture.readCredentials()));
-  }),
-);
-
-it.effect("发起配对遇到限流时提示等待时间并结束登录", () =>
-  Effect.gen(function* () {
-    const retryAfterSeconds = 17;
-    const fixture = setup({ pairReply: rateLimited(retryAfterSeconds) });
-
-    const error = yield* Effect.flip(fixture.runLogin);
-
-    assert.instanceOf(error, CliError.UserError);
-    assert.instanceOf(error.cause, RateLimited);
-    assert.include(error.message, String(retryAfterSeconds));
-    assert.deepEqual(fixture.openedUrls, []);
-    assert.deepEqual(fixture.pollTimes, []);
   }),
 );
 

@@ -4,15 +4,12 @@ import {
   DeviceAccessToken,
   DeviceAuth,
   InvalidDeviceCredential,
-  RateLimited,
-  WebPairingRateLimit,
   WebSessionAuth,
 } from "@rabi/contracts";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
-import { RateLimiter } from "effect/persistence";
 import { ServerConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
 import { devices } from "./db/schema.ts";
@@ -43,34 +40,6 @@ export const DeviceAuthLayer = Layer.effect(
     };
   }),
 ).pipe(Layer.provide(Db.layer));
-
-export const WebPairingRateLimitLayer = Layer.effect(
-  WebPairingRateLimit,
-  Effect.gen(function* () {
-    const limiter = yield* RateLimiter.RateLimiter;
-    const { pairingRateLimit } = yield* ServerConfig;
-
-    return (next) =>
-      Effect.gen(function* () {
-        const userId = yield* CurrentUserId;
-        yield* limiter.consume({ ...pairingRateLimit, key: `device-pairing:${userId}` }).pipe(
-          Effect.catchTag("RateLimiterError", ({ reason }) =>
-            reason._tag === "RateLimitExceeded"
-              ? Effect.fail(
-                  new RateLimited({
-                    retryAfterSeconds: Math.max(
-                      1,
-                      Math.ceil(Duration.toSeconds(reason.retryAfter)),
-                    ),
-                  }),
-                )
-              : Effect.die(reason),
-          ),
-        );
-        return yield* next;
-      });
-  }),
-).pipe(Layer.provide(RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))));
 
 export const WebSessionAuthLayer = Layer.effect(
   WebSessionAuth,

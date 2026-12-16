@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { Db } from "../db/index.ts";
 import { devicePairings } from "../db/schema.ts";
-import { WebPairingRateLimitLayer, WebSessionAuthLayer } from "../midwares.ts";
+import { WebSessionAuthLayer } from "../midwares.ts";
 
 const pairingHasNotExpired = gt(devicePairings.expiresAt, sql`clock_timestamp()`);
 
@@ -78,4 +78,4 @@ export const DeviceHandlers = HttpApiBuilder.group(RabiApi, "device", (handlers)
       }),
     });
   }),
-).pipe(Layer.provide([Db.layer, WebSessionAuthLayer, WebPairingRateLimitLayer]));
+).pipe(Layer.provide([Db.layer, WebSessionAuthLayer]));

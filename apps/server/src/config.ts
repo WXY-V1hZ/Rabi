@@ -1,4 +1,4 @@
-import { Config, Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
+import { Config, Context, Effect, Layer, Redacted, Schema } from "effect";
 
 export const databaseUrl = Redacted.make("postgres://rabi:rabi_dev@127.0.0.1:5432/rabi");
 const webOrigin = new URL("http://localhost:3000");
@@ -26,7 +26,6 @@ export class ServerConfig extends Context.Service<ServerConfig>()("rabi/server/C
     return {
       port: 3001,
       databaseUrl,
-      pairingRateLimit: { limit: 10, window: Duration.seconds(60) },
       webAuth: { origin: webOrigin, github, secureCookies },
     };
   }),

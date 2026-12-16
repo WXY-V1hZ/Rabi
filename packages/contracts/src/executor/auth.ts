@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
-import { PairingUnavailable, TooManyRequests } from "../shared/errors.ts";
+import { PairingUnavailable } from "../shared/errors.ts";
 import { DeviceAuth } from "../shared/midwares.ts";
 import {
   DeviceAccessToken,
@@ -42,21 +42,19 @@ export const CheckResponse = Schema.Struct({
 const pair = HttpApiEndpoint.post("pair", "/pair", {
   payload: PairRequest,
   success: PairResponse.pipe(HttpApiSchema.status(201)),
-  error: [HttpApiError.BadRequestNoContent, TooManyRequests],
+  error: HttpApiError.BadRequestNoContent,
 });
 
 const token = HttpApiEndpoint.post("token", "/token", {
   payload: TokenRequest,
   success: TokenResponse,
-  error: [HttpApiError.BadRequestNoContent, PairingUnavailable, TooManyRequests],
+  error: [HttpApiError.BadRequestNoContent, PairingUnavailable],
 });
 
 const check = HttpApiEndpoint.get("check", "/check", {
   success: CheckResponse,
-  error: TooManyRequests,
 }).middleware(DeviceAuth);
 
-// TODO: ExecutorAuthRateLimiter
 export const ExecutorAuth = HttpApiGroup.make("executorAuth")
   .add(pair, token, check)
   .prefix("/auth");

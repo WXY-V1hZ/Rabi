@@ -48,9 +48,8 @@ apps/executor/
 | `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                               | Web 提示修正输入。CLI 报告请求无效并结束命令                                                                                               |
 | `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                             | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对                                                                    |
 | `404 PairingUnavailable` | CLI 兑换码查不到、已过期或已兑换。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示运行 `rabi login` 重试。Web 提示本次配对已不可用。                                                                       |
-| `429 Too Many Requests`  | 请求限流，响应头 `Retry-After` 给出等待秒数                                                            | 轮询兑换时，CLI 按该值与最短轮询间隔中的较长时间等待，只在配对仍有效时继续。发起配对或校验凭据时，CLI 提示等待时长并退出。Web 提示稍后重试 |
 
-预览和批准的 `400`、`401` 和 `429` 响应体为空。`404` 的 JSON 响应体为 `{ "_tag": "PairingUnavailable" }`。
+预览和批准的 `400` 和 `401` 响应体为空。`404` 的 JSON 响应体为 `{ "_tag": "PairingUnavailable" }`。
 
 ## 凭据与进程
 
