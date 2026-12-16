@@ -1,17 +1,28 @@
-import { createRootRoute, createRoute, redirect, useRouter } from "@tanstack/react-router";
-import { DeviceAuthPage } from "./pages/DeviceAuthPage.tsx";
-import { Effect, Option } from "effect";
+import { createRootRoute, createRoute, redirect } from "@tanstack/react-router";
+import { DeviceAuth } from "./pages/DeviceAuth.tsx";
+import { Duration, Effect, Exit, Option, Schema } from "effect";
 import { runtime } from "./runtime";
-import { Button } from "@base-ui/react";
 import { ApiClient } from "./api";
+import { WebLoginError, WebRedirect } from "@rabi/contracts";
+import { Login } from "./pages/Login.tsx";
+import { AuthError } from "./pages/AuthError.tsx";
+import { DeviceApproved } from "./pages/DeviceApproved.tsx";
 
-export const getCurrentAccount = Effect.gen(function* () {
-  const api = yield* ApiClient;
-  return yield* api.webAuth.account().pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("Unauthorized", () => Effect.succeed(Option.none())),
-  );
-});
+const isWebRedirect = Schema.is(WebRedirect);
+const isWebLoginError = Schema.is(WebLoginError);
+
+const renewSession = Effect.runSync(
+  Effect.cachedWithTTL(
+    ApiClient.use((api) => api.webAuth.renew()),
+    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+  ),
+);
+
+const getCurrentAccount = ApiClient.use((api) => api.webAuth.account()).pipe(
+  Effect.tap(renewSession),
+  Effect.map(Option.some),
+  Effect.catchTag("Unauthorized", () => Effect.succeed(Option.none())),
+);
 
 const root = createRootRoute();
 
@@ -23,34 +34,33 @@ const authenticated = createRoute({
     if (Option.isNone(account)) {
       throw redirect({
         to: "/login",
-        search: { redirect: location.href },
+        search: { redirect: location.href, loginError: undefined },
         replace: true,
       });
     }
     return { account: account.value };
   },
-  errorComponent: AuthErrorPage,
+  errorComponent: AuthError,
 });
-
-function AuthErrorPage() {
-  const router = useRouter();
-  return (
-    <main>
-      <p role="alert">无法获取当前账号，请稍后重试。</p>
-      <Button type="button" onClick={() => void router.invalidate()}>
-        重试
-      </Button>
-    </main>
-  );
-}
 
 const login = createRoute({
   getParentRoute: () => root,
   path: "/login",
   validateSearch: (search) => ({
-    redirect: typeof search.redirect === "string" ? search.redirect : undefined,
+    redirect: isWebRedirect(search.redirect) ? search.redirect : undefined,
+    loginError: isWebLoginError(search.loginError) ? search.loginError : undefined,
   }),
-  component: () => <h1>登录</h1>,
+  beforeLoad: async ({ search }) => {
+    const account = await runtime.runPromise(getCurrentAccount);
+    if (Option.isSome(account)) {
+      throw redirect({
+        href: search.redirect ?? "/",
+        replace: true,
+      });
+    }
+  },
+  component: Login,
+  errorComponent: AuthError,
 });
 
 const home = createRoute({
@@ -66,10 +76,20 @@ const home = createRoute({
 const deviceAuth = createRoute({
   getParentRoute: () => authenticated,
   path: "/device/auth",
-  component: DeviceAuthPage,
+  component: DeviceAuth,
   validateSearch: (search) => ({
     userCode: typeof search.userCode === "string" ? String(search.userCode) : undefined,
   }),
 });
 
-export const routeTree = root.addChildren([home, login, authenticated.addChildren([deviceAuth])]);
+const deviceApproved = createRoute({
+  getParentRoute: () => authenticated,
+  path: "/device/auth/approved",
+  component: DeviceApproved,
+});
+
+export const routeTree = root.addChildren([
+  home,
+  login,
+  authenticated.addChildren([deviceAuth, deviceApproved]),
+]);

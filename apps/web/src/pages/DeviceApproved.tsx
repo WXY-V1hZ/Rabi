@@ -1,0 +1,8 @@
+export function DeviceApproved() {
+  return (
+    <main>
+      <h1>已批准设备配对</h1>
+      <p>你可以关闭此页面，返回终端查看配对结果。</p>
+    </main>
+  );
+}
