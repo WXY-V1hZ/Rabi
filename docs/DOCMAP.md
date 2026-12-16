@@ -8,7 +8,7 @@
 
 ## 功能设计
 
-- 查受保护页面的会话检查、登录回跳和短码输入行为。 [Web 登录与设备确认页](design/web-auth.md)
+- 查受保护页面的会话检查、登录回跳、短码预览、批准和异常恢复。 [Web 登录与设备确认页](design/web-auth.md)
 - 查 Executor 的职责、设备接入流程、配对 HTTP 契约、凭据管理和在线状态。 [Executor 设计](design/executor.md)
 
 ## 数据库设计
