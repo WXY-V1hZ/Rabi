@@ -67,7 +67,7 @@ export const oauthLoginAttempts = pgTable(
     provider: text("provider").notNull(),
     browserNonceDigest: bytea("browser_nonce_digest").notNull(),
     codeVerifier: varchar("code_verifier", { length: 128 }).notNull(),
-    pairingUserCode: varchar("pairing_user_code", { length: 8 }),
+    redirect: text("redirect"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -78,10 +78,6 @@ export const oauthLoginAttempts = pgTable(
     check(
       "oauth_login_attempts_code_verifier_format",
       sql`${table.codeVerifier} COLLATE "C" ~ '^[A-Za-z0-9._~-]{43,128}$'`,
-    ),
-    check(
-      "oauth_login_attempts_pairing_user_code_format",
-      sql`${table.pairingUserCode} IS NULL OR ${table.pairingUserCode} COLLATE "C" ~ '^[A-Z0-9]{8}$'`,
     ),
     index("oauth_login_attempts_expires_at_idx").on(table.expiresAt),
   ],

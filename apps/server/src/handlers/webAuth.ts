@@ -1,6 +1,6 @@
 import type { WebLoginError } from "@rabi/contracts";
-import { CurrentUserId, RabiApi } from "@rabi/contracts";
-import { Duration, Effect, Layer, Option } from "effect";
+import { CurrentUserId, RabiApi, WebRedirect } from "@rabi/contracts";
+import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { ServerConfig } from "../config.ts";
@@ -19,13 +19,17 @@ function loginCookieName(state: string, secure: boolean) {
   return `${secure ? "__Secure-" : ""}rabi-login-${state}`;
 }
 
-function redirectToWeb(userCode: string | null, error?: typeof WebLoginError.Type) {
-  const query = new URLSearchParams();
-  if (userCode !== null) query.set("userCode", userCode);
-  if (error !== undefined) query.set("loginError", error);
-  const path = userCode === null ? "/" : "/device/auth";
-  const location = query.size === 0 ? path : `${path}?${query.toString()}`;
-  return HttpServerResponse.redirect(location, { headers: redirectHeaders });
+const isWebRedirect = Schema.is(WebRedirect);
+
+function redirectToWeb(redirect: string | null, error?: typeof WebLoginError.Type) {
+  const target = isWebRedirect(redirect) ? redirect : null;
+  if (error === undefined) {
+    const { pathname, search, hash } = new URL(target ?? "/", "https://rabi.invalid");
+    return HttpServerResponse.redirect(pathname + search + hash, { headers: redirectHeaders });
+  }
+  const query = new URLSearchParams({ loginError: error });
+  if (target !== null) query.set("redirect", target);
+  return HttpServerResponse.redirect(`/login?${query.toString()}`, { headers: redirectHeaders });
 }
 
 export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handlers) =>
@@ -41,7 +45,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
     return handlers.handleAll({
       githubLogin: Effect.fnUntraced(function* ({ query }) {
         const { authorizationUrl, state, browserNonce } = yield* webAuth
-          .beginLogin({ redirectUri, userCode: query.userCode })
+          .beginLogin({ redirectUri, redirect: query.redirect })
           .pipe(
             Effect.catchTag("OAuthLoginError", () =>
               Effect.fail(new HttpApiError.ServiceUnavailable()),
@@ -76,15 +80,15 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
             parameters: new URL(request.url, origin).searchParams,
           })
           .pipe(
-            Effect.flatMap(({ token, userCode }) =>
-              setWebSessionCookie(redirectToWeb(userCode), token, secureCookies).pipe(
+            Effect.flatMap(({ token, redirect }) =>
+              setWebSessionCookie(redirectToWeb(redirect), token, secureCookies).pipe(
                 Effect.flatMap(expireLoginCookie),
               ),
             ),
             Effect.catchTags({
               InvalidLoginAttempt: () => Effect.succeed(redirectToWeb(null, "invalid_attempt")),
-              WebLoginFailed: ({ reason, userCode }) =>
-                expireLoginCookie(redirectToWeb(userCode, reason)),
+              WebLoginFailed: ({ reason, redirect }) =>
+                expireLoginCookie(redirectToWeb(redirect, reason)),
             }),
           );
       }),

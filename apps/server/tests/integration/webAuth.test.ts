@@ -58,8 +58,8 @@ describe("Web 登录", () => {
 
   const auth = (path: string, init?: RequestInit) => server.request(`${authPath}${path}`, init);
 
-  async function begin(userCode?: string) {
-    const query = userCode === undefined ? "" : `?userCode=${userCode}`;
+  async function begin(redirect?: string) {
+    const query = redirect === undefined ? "" : `?redirect=${encodeURIComponent(redirect)}`;
     const response = await auth(`/github/login${query}`);
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
@@ -103,21 +103,49 @@ describe("Web 登录", () => {
     expect(cookie).toMatch(/(?:^|; )Max-Age=600(?:;|$)/i);
     expect(cookie).toMatch(/(?:^|; )HttpOnly(?:;|$)/i);
     expect(cookie).toMatch(/(?:^|; )SameSite=Lax(?:;|$)/i);
-    expect((await auth("/github/login?userCode=invalid")).status).toBe(400);
+  });
+
+  it.each([
+    "https://example.org",
+    "//example.org",
+    "/\\example.org",
+    "/..//example.org",
+    "/\n/example.org",
+    "device/auth",
+  ])("拒绝非法回跳地址 %j", async (target) => {
+    expect((await auth(`/github/login?redirect=${encodeURIComponent(target)}`)).status).toBe(400);
+  });
+
+  it.each(["/device/auth", "/device/auth?userCode=ABCD1234&tab=1#device"])(
+    "登录后恢复站内地址 %s",
+    async (target) => {
+      const attempt = await begin(target);
+      const result = await callback(attempt, authorizationCode(attempt, "105:octocat"));
+      expect(result.headers.get("location")).toBe(target);
+    },
+  );
+
+  it("回跳地址中的中文按 URL 编码返回", async () => {
+    const attempt = await begin("/device/auth?name=测试");
+    const result = await callback(attempt, authorizationCode(attempt, "108:octocat"));
+    expect(result.headers.get("location")).toBe("/device/auth?name=%E6%B5%8B%E8%AF%95");
   });
 
   it("只接受绑定浏览器的回调，同一登录尝试仅可消费一次", async () => {
-    const attempt = await begin("ABCD1234");
+    const attempt = await begin("/device/auth?userCode=ABCD1234");
     const returns = () => authorizationCode(attempt, "101:octocat");
     const foreign = await callback(attempt, returns(), "");
-    expect(foreign.headers.get("location")).toBe("/?loginError=invalid_attempt");
+    expect(foreign.headers.get("location")).toBe("/login?loginError=invalid_attempt");
 
     const responses = await Promise.all([
       callback(attempt, returns()),
       callback(attempt, returns()),
     ]);
     expect(responses.map((response) => response.headers.get("location"))).toEqual(
-      expect.arrayContaining(["/?loginError=invalid_attempt", "/device/auth?userCode=ABCD1234"]),
+      expect.arrayContaining([
+        "/login?loginError=invalid_attempt",
+        "/device/auth?userCode=ABCD1234",
+      ]),
     );
     const success = responses.find((response) =>
       response.headers.get("location")?.startsWith("/device/auth"),
@@ -127,8 +155,8 @@ describe("Web 登录", () => {
     expect(cookieHeader(success, "rabi-login-")).toMatch(/Max-Age=0/i);
   });
 
-  it("其他提供方的回调不会消费登录尝试或恢复其中的配对短码", async () => {
-    const attempt = await begin("ABCD1234");
+  it("其他提供方的回调不会消费登录尝试或恢复其中的回跳地址", async () => {
+    const attempt = await begin("/device/auth?userCode=ABCD1234");
     const result = await server.db.query(
       "update oauth_login_attempts set provider = 'test-provider' where state = $1 and provider = 'github' returning provider",
       [attempt.state],
@@ -138,34 +166,39 @@ describe("Web 登录", () => {
 
     const response = await callback(attempt, authorizationCode(attempt, "109:octocat"));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/?loginError=invalid_attempt");
+    expect(response.headers.get("location")).toBe("/login?loginError=invalid_attempt");
     expect(response.headers.getSetCookie()).toEqual([]);
 
     const remaining = await server.db.query(
-      "select provider, pairing_user_code from oauth_login_attempts where state = $1",
+      "select provider, redirect from oauth_login_attempts where state = $1",
       [attempt.state],
       { mode: "object" },
     );
-    expect(remaining.rows).toEqual([{ provider: "test-provider", pairing_user_code: "ABCD1234" }]);
+    expect(remaining.rows).toEqual([
+      { provider: "test-provider", redirect: "/device/auth?userCode=ABCD1234" },
+    ]);
   });
 
   it.each([
     ["error=access_denied", "cancelled"],
     ["code=one&code=two", "invalid_attempt"],
     ["code=unavailable", "unavailable"],
-  ])("回调 %s 返回设备确认页和 %s", async (query, loginError) => {
-    const result = await callback(await begin("ABCD1234"), new URLSearchParams(query));
+  ])("回调 %s 返回登录页和 %s", async (query, loginError) => {
+    const result = await callback(
+      await begin("/device/auth?userCode=ABCD1234"),
+      new URLSearchParams(query),
+    );
     expect(result.status).toBe(302);
     expect(result.headers.get("location")).toBe(
-      `/device/auth?userCode=ABCD1234&loginError=${loginError}`,
+      `/login?loginError=${loginError}&redirect=%2Fdevice%2Fauth%3FuserCode%3DABCD1234`,
     );
     expect(result.headers.getSetCookie().some((header) => header.startsWith("rabi-session="))).toBe(
       false,
     );
   });
 
-  it("过期的登录尝试不能建立会话或恢复配对短码", async () => {
-    const attempt = await begin("ABCD1234");
+  it("过期的登录尝试不能建立会话或恢复回跳地址", async () => {
+    const attempt = await begin("/device/auth?userCode=ABCD1234");
     await server.db.execute(
       "update oauth_login_attempts set expires_at = clock_timestamp() - interval '1 minute' where state = $1",
       [attempt.state],
@@ -173,7 +206,7 @@ describe("Web 登录", () => {
 
     const response = await callback(attempt, authorizationCode(attempt, "106:octocat"));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/?loginError=invalid_attempt");
+    expect(response.headers.get("location")).toBe("/login?loginError=invalid_attempt");
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 

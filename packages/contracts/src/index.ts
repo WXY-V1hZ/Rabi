@@ -4,7 +4,7 @@ import { Device, WebAuth } from "./user/index.ts";
 
 export * from "./executor/index.ts";
 export * from "./shared/index.ts";
-export { WebAuth, WebLoginError } from "./user/index.ts";
+export { WebAuth, WebLoginError, WebRedirect } from "./user/index.ts";
 
 export const WebApi = HttpApi.make("WebApi").add(WebAuth, Device).prefix("/api/user");
 

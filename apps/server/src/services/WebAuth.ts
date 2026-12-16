@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { UserCode } from "@rabi/contracts";
 import { UserId } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
@@ -26,7 +25,7 @@ class InvalidLoginAttempt extends Data.TaggedError("InvalidLoginAttempt") {}
 
 class WebLoginFailed extends Data.TaggedError("WebLoginFailed")<{
   reason: OAuthLoginError["reason"];
-  userCode: string | null;
+  redirect: string | null;
 }> {}
 
 export class WebAuthService extends Context.Service<WebAuthService>()(
@@ -75,10 +74,10 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
       return {
         beginLogin: Effect.fnUntraced(function* ({
           redirectUri,
-          userCode,
+          redirect,
         }: {
           redirectUri: string;
-          userCode?: typeof UserCode.Type;
+          redirect?: string;
         }) {
           const state = newWebToken();
           const browserNonce = newWebToken();
@@ -94,7 +93,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
               provider: githubProvider,
               browserNonceDigest: webTokenDigest(browserNonce),
               codeVerifier,
-              pairingUserCode: userCode ?? null,
+              redirect: redirect ?? null,
               expiresAt: sql`clock_timestamp() + make_interval(secs => ${loginAttemptSeconds})`,
             })
             .pipe(Effect.orDie);
@@ -132,19 +131,19 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             )
             .returning({
               codeVerifier: oauthLoginAttempts.codeVerifier,
-              userCode: oauthLoginAttempts.pairingUserCode,
+              redirect: oauthLoginAttempts.redirect,
             })
             .pipe(Effect.orDie);
           if (attempt === undefined) return yield* new InvalidLoginAttempt();
 
-          const { codeVerifier, userCode } = attempt;
+          const { codeVerifier, redirect } = attempt;
           const identity = yield* github
             .completeLogin({ state, redirectUri, parameters, codeVerifier })
-            .pipe(Effect.mapError(({ reason }) => new WebLoginFailed({ reason, userCode })));
+            .pipe(Effect.mapError(({ reason }) => new WebLoginFailed({ reason, redirect })));
 
           const token = newWebToken();
           yield* signIn(identity, token);
-          return { token, userCode };
+          return { token, redirect };
         }),
         validateSession: Effect.fnUntraced(function* (token: string | undefined) {
           if (token === undefined || !webTokenPattern.test(token)) return Option.none();

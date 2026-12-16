@@ -7,16 +7,26 @@ import {
   HttpApiSchema,
 } from "effect/http-api";
 import { WebSessionAuth } from "../shared/midwares.ts";
-import { UserCode, WebSessionIdentity } from "../shared/schemas.ts";
+import { WebSessionIdentity } from "../shared/schemas.ts";
 
 export const WebLoginError = Schema.Literals(["cancelled", "invalid_attempt", "unavailable"]);
+
+export const WebRedirect = Schema.String.check(
+  Schema.makeFilter((value) => {
+    if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return false;
+    if (Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))
+      return false;
+    // Dot segments can normalize a local path into a network-path reference.
+    return !new URL(value, "https://rabi.invalid").pathname.startsWith("//");
+  }),
+);
 
 const redirect = HttpApiSchema.WithHeaders(HttpApiSchema.Empty(302), {
   location: Schema.String,
 });
 
 const githubLogin = HttpApiEndpoint.get("githubLogin", "/github/login", {
-  query: { userCode: Schema.optionalKey(UserCode) },
+  query: { redirect: Schema.optionalKey(WebRedirect) },
   success: redirect,
   error: [HttpApiError.BadRequestNoContent, HttpApiError.ServiceUnavailableNoContent],
 });
