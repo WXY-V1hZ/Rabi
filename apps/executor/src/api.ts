@@ -1,8 +1,8 @@
 import {
   DeviceAccessToken,
   DeviceAuth,
+  ExecutorApi,
   MissingDeviceAccessToken,
-  RabiApi,
   type TokenRequest,
 } from "@rabi/contracts";
 import { Context, Effect, Layer } from "effect";
@@ -10,7 +10,7 @@ import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { ExecutorConfig } from "./config.ts";
 
-const decodeTokenResponse = HttpApiClient.decodeResponse(RabiApi, {
+const decodeTokenResponse = HttpApiClient.decodeResponse(ExecutorApi, {
   group: "executorAuth",
   endpoint: "token",
 });
@@ -35,7 +35,7 @@ const DeviceAuthClient = HttpApiMiddleware.layerClientSecurity(
 export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiClient", {
   make: Effect.gen(function* () {
     const { serverUrl } = yield* ExecutorConfig;
-    const auth = yield* HttpApiClient.group(RabiApi, {
+    const auth = yield* HttpApiClient.group(ExecutorApi, {
       group: "executorAuth",
       httpClient: yield* HttpClient.HttpClient,
       baseUrl: serverUrl,

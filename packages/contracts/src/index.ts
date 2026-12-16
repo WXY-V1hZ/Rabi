@@ -6,8 +6,8 @@ export * from "./executor/index.ts";
 export * from "./shared/index.ts";
 export { WebAuth, WebLoginError } from "./user/index.ts";
 
-export const RabiApi = HttpApi.make("RabiApi").add(
-  Device.prefix("/api/user"),
-  WebAuth,
-  ExecutorAuth.prefix("/api/executor"),
-);
+export const WebApi = HttpApi.make("WebApi").add(WebAuth, Device).prefix("/api/user");
+
+export const ExecutorApi = HttpApi.make("ExecutorApi").add(ExecutorAuth).prefix("/api/executor");
+
+export const RabiApi = HttpApi.make("RabiApi").addHttpApi(WebApi).addHttpApi(ExecutorApi);

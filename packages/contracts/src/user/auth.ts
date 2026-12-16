@@ -45,4 +45,4 @@ const logout = HttpApiEndpoint.post("logout", "/logout", {
 
 export const WebAuth = HttpApiGroup.make("webAuth")
   .add(githubLogin, githubCallback, account, renew, logout)
-  .prefix("/api/user/auth");
+  .prefix("/auth");

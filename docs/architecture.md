@@ -64,7 +64,7 @@ pnpm db:push
 
 服务端在 `handlers/` 中实现 HTTP 接口。每个文件对应一个 `HttpApiGroup`，文件名与组标识一致。简单流程可以直接在 handler 中处理，包括数据库读写、业务判断和响应构造。
 
-共享包通过 `RabiApi` 定义 Web 和 Executor 的 HTTP 契约。浏览器侧接口使用 `/api/user` 前缀，Executor 的接入接口使用 `/api/executor` 前缀。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](design/executor.md#配对-http-契约)
+共享包按调用方组织 HTTP 契约。Web 使用 `WebApi`（`/api/user`），Executor 使用 `ExecutorApi`（`/api/executor`）。服务端通过 `RabiApi` 聚合两者并注册路由。各客户端只需提供自身契约要求的客户端中间件。浏览器自动携带同源 Web 会话 Cookie，Executor 为需要设备认证的请求附加设备凭据。服务端负责将内部状态映射为公开数据。 [设备配对 HTTP 契约](design/executor.md#配对-http-契约)
 
 Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务端通过 GitHub OAuth 提供 Web 登录，用 GitHub access token 在回调中确认身份，按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [登录配置](database/web-auth-db.md#配置) · [Web 认证契约](database/web-auth-db.md#http-契约) · [设备接入流程](design/executor.md#设备接入)
 

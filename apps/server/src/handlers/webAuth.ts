@@ -1,5 +1,5 @@
-import { CurrentUserId, RabiApi, WebAuth } from "@rabi/contracts";
 import type { WebLoginError } from "@rabi/contracts";
+import { CurrentUserId, RabiApi } from "@rabi/contracts";
 import { Duration, Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
@@ -12,7 +12,7 @@ import {
 import { WebSessionAuthLayer } from "../midwares.ts";
 import { loginAttemptSeconds, WebAuthService } from "../services/WebAuth.ts";
 
-const callbackPath = WebAuth.endpoints.githubCallback.path;
+const callbackPath = RabiApi.groups.webAuth.endpoints.githubCallback.path;
 const redirectHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
 
 function loginCookieName(state: string, secure: boolean) {
