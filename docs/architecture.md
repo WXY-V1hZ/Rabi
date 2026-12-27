@@ -68,7 +68,7 @@ pnpm db:push
 
 Web 页面、登录回调和浏览器侧 API 对外使用同一来源。服务端通过 GitHub OAuth 提供 Web 登录，用 GitHub access token 在回调中确认身份，按 GitHub 的稳定用户 ID 关联 Rabi 账号，并建立该账号的 Web 会话。 [登录配置](database/web-auth-db.md#配置) · [Web 认证契约](database/web-auth-db.md#http-契约) · [设备接入流程](design/executor.md#设备接入)
 
-Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。服务端处理需要登录的请求时只读验证会话，再确定当前 Rabi 账号。会话从登录或最近一次主动续期起有效七天，到期后用户需要重新登录。 [Web 会话契约](database/web-auth-db.md#web-会话)
+Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。会话自签发或上次续期起有效七天。满 24 小时后，服务端在查询当前账号时自动续期，其他鉴权只读。会话过期后用户需要重新登录。 [Web 会话契约](database/web-auth-db.md#web-会话)
 
 设备接入设计由 Executor 按 `RABI_SERVER_URL` 指定的 HTTP 或 HTTPS 地址发起配对并取得设备凭据。后续由 daemon 使用设备凭据建立 WSS 连接。服务端负责鉴权和设备在线状态，Executor 负责维持连接并回报执行结果。 [Executor 的连接与在线状态](design/executor.md#连接与在线状态)
 

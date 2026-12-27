@@ -17,20 +17,19 @@ GitHub 登录需要同时配置 `RABI_GITHUB_CLIENT_ID` 和 `RABI_GITHUB_CLIENT_
 
 ## Web 会话
 
-- 服务端以 Cookie 中令牌的 SHA-256 摘要查找会话。普通鉴权只读会话记录。会话自签发或最近一次成功调用 `POST /renew` 起有效七天（168 小时）。续期在一次数据库操作中校验会话有效期并延长会话，浏览器的 Cookie 随之续期。并发续期取最晚的过期时间。退出登录时删除当前会话记录并清除 Cookie。
+- 服务端以 Cookie 中令牌的 SHA-256 摘要查找会话。Web 会话自签发或上次续期起有效七天（168 小时）。仅查询账号时可自动续期。满 24 小时后，服务端在写入时再次校验会话仍有效且达到续期间隔，并发请求中只有成功更新的请求重设七天有效期和 Cookie。其他鉴权只读。退出登录时删除当前会话记录并清除 Cookie。
 - 生产环境的会话 Cookie 和登录绑定 Cookie 均使用 `HttpOnly`、`Secure`、`SameSite=Lax`，仅发送给 Rabi 的 Web 主机。登录绑定 Cookie 的有效期随登录尝试设置。 [OWASP 会话 Cookie](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#cookies)
 
 ## HTTP 契约
 
 以下端点使用 `/api/user/auth` 前缀。
 
-| 端点                   | 请求与响应                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 端点                   | 请求与响应                                                                                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /github/login`    | 浏览器导航入口。可带 `redirect`，只接受以单个 `/` 开头的站内相对地址，格式错误时返回空响应 `400`。GitHub 凭据未配置时返回空响应 `503`。发起成功时设置登录绑定 Cookie，以 `302` 跳转到 GitHub。 |
-| `GET /github/callback` | 接收 GitHub 的 `state` 和授权结果。成功时设置 Web 会话 Cookie，以 `302` 返回原页面或首页。OAuth 流程失败时同样以 `302` 返回 Web 页面。                |
-| `GET /account`         | 有效会话返回 `200` 和 Rabi 账号资料，包含 `userId`、`provider` 和 `providerUsername`。会话缺失或失效时返回空响应 `401`。                   |
-| `POST /renew`          | 续期当前 Web 会话并更新 Cookie，返回空响应 `204`。会话缺失或失效时返回空响应 `401`。                                                                      |
-| `POST /logout`         | 撤销当前浏览器的 Web 会话，清除会话 Cookie 并返回 `204`。会话缺失或失效时也清除 Cookie 并返回 `204`。请求带有不同来源的 `Origin` 时返回空响应 `403`。     |
+| `GET /github/callback` | 接收 GitHub 的 `state` 和授权结果。成功时设置 Web 会话 Cookie，以 `302` 返回原页面或首页。OAuth 流程失败时同样以 `302` 返回 Web 页面。                                                         |
+| `GET /account`         | 有效会话按需续期，返回 `200` 和 Rabi 账号资料，包含 `userId`、`provider` 和 `providerUsername`。会话缺失或失效时返回空响应 `401`。                                                             |
+| `POST /logout`         | 撤销当前浏览器的 Web 会话，清除会话 Cookie 并返回 `204`。会话缺失或失效时也清除 Cookie 并返回 `204`。请求带有不同来源的 `Origin` 时返回空响应 `403`。                                          |
 
 回调失败时返回 `/login` 并附上 `loginError`。用户拒绝授权时为 `cancelled`，登录尝试无效或过期时为 `invalid_attempt`，GitHub 换码或读取用户资料遇到服务异常时为 `unavailable`。只有通过登录尝试校验，才可在登录页查询参数中附上已验证的 `redirect` 供重试。
 

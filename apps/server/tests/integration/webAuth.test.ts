@@ -224,12 +224,12 @@ describe("Web 登录", () => {
     expect(result.rows).toEqual([{ two_sessions: true, one_account: true }]);
   });
 
-  it("查询账号返回最新 GitHub 用户名，保持会话有效期", async () => {
+  it("未满 24 小时查询账号返回最新 GitHub 用户名，保持会话有效期", async () => {
     const cookie = await signIn("103:octocat");
     await signIn("103:renamed");
     const digest = tokenDigest(cookie);
     const initial = await server.db.query(
-      `update web_sessions set expires_at = clock_timestamp() + interval '1 day'
+      `update web_sessions set expires_at = clock_timestamp() + interval '6 days 1 minute'
        where token_digest = decode($1, 'hex') returning expires_at`,
       [digest],
       { mode: "object" },
@@ -260,32 +260,32 @@ describe("Web 登录", () => {
     expect(current.rows).toEqual(initial.rows);
   });
 
-  it("主动续期更新会话有效期和 Cookie，并返回空 204", async () => {
+  it("满 24 小时并发查询账号只续期一次，同步更新 Cookie", async () => {
     const cookie = await signIn("110:octocat");
     const digest = tokenDigest(cookie);
     await server.db.execute(
-      "update web_sessions set expires_at = clock_timestamp() + interval '1 day' where token_digest = decode($1, 'hex')",
+      "update web_sessions set expires_at = clock_timestamp() + interval '6 days' where token_digest = decode($1, 'hex')",
       [digest],
     );
 
-    const response = await auth("/renew", { method: "POST", headers: { cookie } });
-    expect(response.status).toBe(204);
-    expect(await response.text()).toBe("");
-    expect(cookieValue(response, "rabi-session=")).toBe(cookie);
-    expect(cookieHeader(response, "rabi-session=")).toMatch(/Max-Age=604800/i);
+    const query = () => auth("/account", { headers: { cookie } });
+    const responses = await Promise.all([query(), query()]);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toMatchObject({ providerUsername: "octocat" });
+    }
+    const renewed = responses.filter((response) => response.headers.getSetCookie().length > 0);
+    expect(renewed).toHaveLength(1);
+    expect(cookieValue(renewed[0]!, "rabi-session=")).toBe(cookie);
+    expect(cookieHeader(renewed[0]!, "rabi-session=")).toMatch(/Max-Age=604800/i);
+    expect((await query()).headers.getSetCookie()).toEqual([]);
     const result = await server.db.query(
-      "select expires_at > clock_timestamp() + interval '6 days' as renewed from web_sessions where token_digest = decode($1, 'hex')",
+      "select expires_at between clock_timestamp() + interval '6 days 23 hours 59 minutes' and clock_timestamp() + interval '7 days' as renewed from web_sessions where token_digest = decode($1, 'hex')",
       [digest],
       { mode: "object" },
     );
     expect(result.rows).toEqual([{ renewed: true }]);
-  });
-
-  it("续期请求缺少会话 Cookie 时返回空 401", async () => {
-    const response = await auth("/renew", { method: "POST" });
-    expect(response.status).toBe(401);
-    expect(await response.text()).toBe("");
-    expect(response.headers.getSetCookie()).toEqual([]);
   });
 
   it("不同提供方的相同用户 ID 对应不同账号，账号接口返回实际提供方", async () => {
@@ -345,10 +345,7 @@ describe("Web 登录", () => {
     expect((await auth("/logout", { method: "POST", headers: { cookie } })).status).toBe(204);
   });
 
-  it.each([
-    ["GET", "/account"],
-    ["POST", "/renew"],
-  ])("%s %s 对已过期会话返回空 401，且不会续期", async (method, path) => {
+  it("查询已过期会话返回空 401，且不会续期", async () => {
     const cookie = await signIn("105:octocat");
     const digest = tokenDigest(cookie);
     await server.db.execute(
@@ -356,7 +353,7 @@ describe("Web 登录", () => {
       [digest],
     );
 
-    const response = await auth(path, { method, headers: { cookie } });
+    const response = await auth("/account", { headers: { cookie } });
     expect(response.status).toBe(401);
     expect(await response.text()).toBe("");
     expect(response.headers.getSetCookie()).toEqual([]);
@@ -389,7 +386,16 @@ describe("Web 登录", () => {
       });
 
     expect((await approve("")).status).toBe(401);
-    expect((await approve(cookie)).status).toBe(204);
+    await server.db.execute(
+      "update web_sessions set expires_at = clock_timestamp() + interval '1 day' where token_digest = decode($1, 'hex')",
+      [tokenDigest(cookie)],
+    );
+    const approved = await approve(cookie);
+    expect(approved.status).toBe(204);
+    expect(approved.headers.getSetCookie()).toEqual([]);
+    expect(cookieValue(await auth("/account", { headers: { cookie } }), "rabi-session=")).toBe(
+      cookie,
+    );
     const result = await server.db.query(
       `select users.provider_user_id from users
        join device_pairings on device_pairings.approved_user_id = users.id

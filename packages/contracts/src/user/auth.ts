@@ -43,16 +43,11 @@ const account = HttpApiEndpoint.get("account", "/account", {
   success: WebSessionIdentity,
 }).middleware(WebSessionAuth);
 
-const renew = HttpApiEndpoint.post("renew", "/renew", {
-  success: HttpApiSchema.NoContent,
-  error: HttpApiError.UnauthorizedNoContent,
-});
-
 const logout = HttpApiEndpoint.post("logout", "/logout", {
   success: HttpApiSchema.NoContent,
   error: HttpApiError.ForbiddenNoContent,
 });
 
 export const WebAuth = HttpApiGroup.make("webAuth")
-  .add(githubLogin, githubCallback, account, renew, logout)
+  .add(githubLogin, githubCallback, account, logout)
   .prefix("/auth");

@@ -1,7 +1,7 @@
 import type { WebLoginError } from "@rabi/contracts";
 import { CurrentUserId, RabiApi, WebRedirect } from "@rabi/contracts";
-import { Duration, Effect, Layer, Option, Schema } from "effect";
-import { HttpEffect, HttpServerResponse } from "effect/http";
+import { Duration, Effect, Layer, Schema } from "effect";
+import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { ServerConfig } from "../config.ts";
 import {
@@ -94,18 +94,6 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
       }),
 
       account: () => Effect.flatMap(CurrentUserId, webAuth.getAccount),
-
-      renew: Effect.fnUntraced(function* ({ request }) {
-        yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-          Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
-        );
-        const token = request.cookies[cookieName];
-        if (token === undefined) return yield* new HttpApiError.Unauthorized();
-
-        const session = yield* webAuth.renewSession(token);
-        if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
-        return yield* setWebSessionCookie(HttpServerResponse.empty(), token, secureCookies);
-      }),
 
       logout: Effect.fnUntraced(function* ({ request }) {
         const requestOrigin = request.headers.origin;

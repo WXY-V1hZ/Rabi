@@ -4,6 +4,7 @@ import {
   DeviceAccessToken,
   DeviceAuth,
   InvalidDeviceCredential,
+  RabiApi,
   WebSessionAuth,
 } from "@rabi/contracts";
 import { eq } from "drizzle-orm";
@@ -13,7 +14,7 @@ import { HttpApiError } from "effect/http-api";
 import { ServerConfig } from "./config.ts";
 import { Db } from "./db/index.ts";
 import { devices } from "./db/schema.ts";
-import { sessionCookieName } from "./http/webAuthCookies.ts";
+import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
 import { WebAuthService } from "./services/WebAuth.ts";
 import { decodeSecret, secretDigest } from "./utils.ts";
 
@@ -50,15 +51,24 @@ export const WebSessionAuthLayer = Layer.effect(
     } = yield* ServerConfig;
     const cookieName = sessionCookieName(secureCookies);
 
-    return (next) =>
+    return (next, { endpoint }) =>
       Effect.gen(function* () {
         yield* HttpEffect.appendPreResponseHandler((_request, response) =>
           Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
         );
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const session = yield* webAuth.validateSession(request.cookies[cookieName]);
+        const token = request.cookies[cookieName];
+        if (token === undefined) return yield* new HttpApiError.Unauthorized();
+        const session = yield* webAuth.validateSession(token, {
+          renew: endpoint === RabiApi.groups.webAuth.endpoints.account,
+        });
         if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
-        return yield* next.pipe(Effect.provideService(CurrentUserId, session.value.userId));
+        const response = yield* next.pipe(
+          Effect.provideService(CurrentUserId, session.value.userId),
+        );
+        return session.value.renewed
+          ? yield* setWebSessionCookie(response, token, secureCookies)
+          : response;
       });
   }),
 ).pipe(Layer.provide(WebAuthService.layer));

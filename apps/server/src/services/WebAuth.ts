@@ -10,6 +10,9 @@ import { GithubOAuth } from "./GithubOAuth.ts";
 export const loginAttemptSeconds = 10 * 60;
 export const sessionSeconds = 7 * 24 * 60 * 60;
 
+const sessionRenewIntervalSeconds = 24 * 60 * 60;
+const sessionNeedsRenewal = sql<boolean>`${webSessions.expiresAt} <= clock_timestamp() + make_interval(secs => ${sessionSeconds - sessionRenewIntervalSeconds})`;
+
 const githubProvider = "github";
 const sessionExpiry = sql`clock_timestamp() + make_interval(secs => ${sessionSeconds})`;
 const newWebToken = () => randomBytes(32).toString("base64url");
@@ -145,27 +148,33 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
           yield* signIn(identity, token);
           return { token, redirect };
         }),
-        validateSession: Effect.fnUntraced(function* (token: string | undefined) {
-          if (token === undefined || !webTokenPattern.test(token)) return Option.none();
-
-          const [session] = yield* db
-            .select({ userId: webSessions.userId })
-            .from(webSessions)
-            .where(activeSessionForToken(token))
-            .pipe(Effect.orDie);
-          return Option.fromNullishOr(session);
-        }),
-        renewSession: Effect.fnUntraced(function* (token: string) {
+        validateSession: Effect.fnUntraced(function* (token: string, options: { renew: boolean }) {
           if (!webTokenPattern.test(token)) return Option.none();
 
+          const active = activeSessionForToken(token);
           const [session] = yield* db
+            .select({ userId: webSessions.userId, needsRenewal: sessionNeedsRenewal })
+            .from(webSessions)
+            .where(active);
+          if (!session) return Option.none();
+          if (!options.renew || !session.needsRenewal) {
+            return Option.some({ userId: session.userId, renewed: false });
+          }
+
+          const [updated] = yield* db
             .update(webSessions)
-            .set({ expiresAt: sql`greatest(${webSessions.expiresAt}, ${sessionExpiry})` })
-            .where(activeSessionForToken(token))
-            .returning({ userId: webSessions.userId })
-            .pipe(Effect.orDie);
-          return Option.fromNullishOr(session);
-        }),
+            .set({ expiresAt: sessionExpiry })
+            .where(and(active, sessionNeedsRenewal))
+            .returning({ userId: webSessions.userId });
+          if (updated) return Option.some({ userId: updated.userId, renewed: true });
+
+          // Another request may have renewed the session, or it may have expired or been deleted.
+          const [current] = yield* db
+            .select({ userId: webSessions.userId })
+            .from(webSessions)
+            .where(active);
+          return current ? Option.some({ userId: current.userId, renewed: false }) : Option.none();
+        }, Effect.orDie),
         getAccount: Effect.fnUntraced(function* (userId: typeof UserId.Type) {
           const [identity] = yield* db
             .select({

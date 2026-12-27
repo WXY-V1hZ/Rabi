@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, redirect } from "@tanstack/react-router";
 import { DeviceAuth } from "./pages/DeviceAuth.tsx";
-import { Duration, Effect, Exit, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { runtime } from "./runtime";
 import { ApiClient } from "./api";
 import { WebLoginError, WebRedirect } from "@rabi/contracts";
@@ -11,17 +11,9 @@ import { DeviceApproved } from "./pages/DeviceApproved.tsx";
 const isWebRedirect = Schema.is(WebRedirect);
 const isWebLoginError = Schema.is(WebLoginError);
 
-const renewSession = Effect.runSync(
-  Effect.cachedWithTTL(
-    ApiClient.use((api) => api.webAuth.renew()),
-    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
-  ),
-);
-
 const getCurrentAccount = ApiClient.use((api) => api.webAuth.account()).pipe(
-  Effect.tap(renewSession),
-  Effect.map(Option.some),
-  Effect.catchTag("Unauthorized", () => Effect.succeed(Option.none())),
+  Effect.asSome,
+  Effect.catchTag("Unauthorized", () => Effect.succeedNone),
 );
 
 const root = createRootRoute();

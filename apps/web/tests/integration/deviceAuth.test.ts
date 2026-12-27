@@ -20,9 +20,6 @@ async function renderPage(path: string, session: () => Response) {
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
     if (url.pathname === "/api/user/auth/account") return Promise.resolve(session());
-    if (url.pathname === "/api/user/auth/renew") {
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
     return preview(input, init);
   });
   const router = createRouter({
