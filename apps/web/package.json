@@ -13,6 +13,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@rabi/contracts": "workspace:*",
+    "@tanstack/react-query": "^5.108.8",
     "@tanstack/react-router": "^1.171.0",
     "effect": "catalog:",
     "react": "^19.3.1",

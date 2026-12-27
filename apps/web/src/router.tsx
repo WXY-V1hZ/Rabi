@@ -1,28 +1,29 @@
-import { createRootRoute, createRoute, redirect } from "@tanstack/react-router";
-import { DeviceAuth } from "./pages/DeviceAuth.tsx";
-import { Effect, Option, Schema } from "effect";
-import { runtime } from "./runtime";
-import { ApiClient } from "./api";
+import {
+  createRootRouteWithContext,
+  createRoute,
+  lazyRouteComponent,
+  redirect,
+} from "@tanstack/react-router";
+import { Option, Schema } from "effect";
+import type { QueryClient } from "@tanstack/react-query";
+import { currentAccountOptions } from "./features/auth/queries.ts";
 import { WebLoginError, WebRedirect } from "@rabi/contracts";
-import { Login } from "./pages/Login.tsx";
-import { AuthError } from "./pages/AuthError.tsx";
-import { DeviceApproved } from "./pages/DeviceApproved.tsx";
+import { DeviceApproved } from "./features/device/pages/DeviceApproved.tsx";
 
+const AuthError = lazyRouteComponent(
+  () => import("./features/auth/pages/AuthError.tsx"),
+  "AuthError",
+);
 const isWebRedirect = Schema.is(WebRedirect);
 const isWebLoginError = Schema.is(WebLoginError);
 
-const getCurrentAccount = ApiClient.use((api) => api.webAuth.account()).pipe(
-  Effect.asSome,
-  Effect.catchTag("Unauthorized", () => Effect.succeedNone),
-);
-
-const root = createRootRoute();
+const root = createRootRouteWithContext<{ queryClient: QueryClient }>()();
 
 const authenticated = createRoute({
   getParentRoute: () => root,
   id: "authenticated",
-  beforeLoad: async ({ location }) => {
-    const account = await runtime.runPromise(getCurrentAccount);
+  beforeLoad: async ({ context, location }) => {
+    const account = await context.queryClient.fetchQuery(currentAccountOptions);
     if (Option.isNone(account)) {
       throw redirect({
         to: "/login",
@@ -42,8 +43,8 @@ const login = createRoute({
     redirect: isWebRedirect(search.redirect) ? search.redirect : undefined,
     loginError: isWebLoginError(search.loginError) ? search.loginError : undefined,
   }),
-  beforeLoad: async ({ search }) => {
-    const account = await runtime.runPromise(getCurrentAccount);
+  beforeLoad: async ({ context, search }) => {
+    const account = await context.queryClient.fetchQuery(currentAccountOptions);
     if (Option.isSome(account)) {
       throw redirect({
         href: search.redirect ?? "/",
@@ -51,7 +52,7 @@ const login = createRoute({
       });
     }
   },
-  component: Login,
+  component: lazyRouteComponent(() => import("./features/auth/pages/Login.tsx"), "Login"),
   errorComponent: AuthError,
 });
 
@@ -68,7 +69,10 @@ const home = createRoute({
 const deviceAuth = createRoute({
   getParentRoute: () => authenticated,
   path: "/device/auth",
-  component: DeviceAuth,
+  component: lazyRouteComponent(
+    () => import("./features/device/pages/DeviceAuth.tsx"),
+    "DeviceAuth",
+  ),
   validateSearch: (search) => ({
     userCode: typeof search.userCode === "string" ? String(search.userCode) : undefined,
   }),

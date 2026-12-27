@@ -1,0 +1,16 @@
+import { mutationOptions } from "@tanstack/react-query";
+import { ApiClient } from "../../api.ts";
+import { runtime } from "../../runtime.ts";
+
+type Approval = Parameters<typeof ApiClient.Service.device.approve>[0]["payload"];
+
+export function approveDeviceOptions(userId: string, userCode: string | undefined) {
+  return mutationOptions({
+    mutationKey: ["device", userId, "approve", userCode],
+    mutationFn: (payload: Approval) =>
+      runtime.runPromise(ApiClient.use((api) => api.device.approve({ payload }))),
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+  });
+}

@@ -1,6 +1,6 @@
 import { Button } from "@base-ui/react";
 import { getRouteApi } from "@tanstack/react-router";
-import { urls } from "../api.ts";
+import { urls } from "../../../api.ts";
 import { WebLoginError } from "@rabi/contracts";
 
 const loginErrorMessages = {

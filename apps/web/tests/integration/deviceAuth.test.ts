@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { createTestRouter } from "../router.tsx";
 import { afterEach, expect, it, vi } from "vitest";
-import { routeTree } from "../../src/router";
 
 const container = document.createElement("div");
 document.body.append(container);
@@ -22,13 +20,10 @@ async function renderPage(path: string, session: () => Response) {
     if (url.pathname === "/api/user/auth/account") return Promise.resolve(session());
     return preview(input, init);
   });
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-  });
+  const { router, app } = createTestRouter(path);
   await router.load();
   root = createRoot(container);
-  root.render(createElement(RouterProvider, { router }));
+  root.render(app);
   return router;
 }
 
@@ -223,6 +218,7 @@ it("点击添加设备后提交确认信息，批准期间锁定输入，成功�
   await edit("  office  ");
   expect(fetch).toHaveBeenCalledTimes(1);
   button!.click();
+  button!.click();
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   const [url, init] = fetch.mock.calls[1]!;
   expect(new URL(url instanceof Request ? url.url : url, location.origin).pathname).toBe(
@@ -410,4 +406,65 @@ it("预览尚未返回时取消，返回首页并中断预览请求", async () =
     expect(signal?.aborted).toBe(true);
   });
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("账号冲突后即使重新查到原账号，也清除草稿并重新预览", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ deviceName: "studio" }))
+    .mockResolvedValueOnce(Response.json({ _tag: "AccountChanged" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ deviceName: "laptop" }));
+  vi.stubGlobal("fetch", fetch);
+  const session = vi.fn(() => Response.json(account));
+  await renderPage("/device/auth?userCode=ABCD1234", session);
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("studio"));
+  const input = deviceNameInput()!;
+  Reflect.set(HTMLInputElement.prototype, "value", "office", input);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  approve();
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("laptop"));
+  expect(session).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("离线批准立即报告失败，联网后等待用户手动重试", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ deviceName: "studio" }))
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  await openPage("ABCD1234");
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("studio"));
+  window.dispatchEvent(new Event("offline"));
+  try {
+    approve();
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("添加设备失败"),
+    );
+  } finally {
+    window.dispatchEvent(new Event("online"));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(deviceNameInput()?.value).toBe("studio");
+});
+
+it("重新聚焦不刷新预览，离开后再次进入同一短码重新预览", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ deviceName: "studio" }))
+    .mockResolvedValueOnce(Response.json({ deviceName: "laptop" }));
+  vi.stubGlobal("fetch", fetch);
+  const path = "/device/auth?userCode=ABCD1234";
+  const router = await renderPage(path, () => Response.json(account));
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("studio"));
+  window.dispatchEvent(new Event("visibilitychange"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  cancelButton()!.click();
+  await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Rabi"));
+  router.history.push(path);
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("laptop"));
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

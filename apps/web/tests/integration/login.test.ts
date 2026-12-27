@@ -1,23 +1,20 @@
 // @vitest-environment jsdom
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { createElement } from "react";
+import { createTestRouter } from "../router.tsx";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { routeTree } from "../../src/router";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 async function openLogin(path: string) {
-  const history = createMemoryHistory({ initialEntries: [path] });
-  const router = createRouter({ routeTree, history });
+  const { router, app } = createTestRouter(path);
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
   await router.load();
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    root.render(createElement(RouterProvider, { router }));
+    root.render(app);
     await vi.waitFor(() => expect(container.querySelector("a[href]")).toBeTruthy());
     const link = container.querySelector<HTMLAnchorElement>("a[href]")!;
     return {

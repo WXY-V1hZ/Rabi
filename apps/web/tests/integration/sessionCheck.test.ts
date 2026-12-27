@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
-import { createMemoryHistory, createRouter } from "@tanstack/react-router";
+import { createTestRouter } from "../router.tsx";
 import { afterEach, expect, it, vi } from "vitest";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.resetModules();
 });
 
 async function loadPage(status: 200 | 401 | 503, { path = "/device/auth" } = {}) {
-  const { routeTree } = await import("../../src/router");
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
@@ -25,8 +23,7 @@ async function loadPage(status: 200 | 401 | 503, { path = "/device/auth" } = {})
       providerUsername: "octocat",
     });
   });
-  const history = createMemoryHistory({ initialEntries: [path] });
-  const router = createRouter({ routeTree, history });
+  const { router, history } = createTestRouter(path);
   await router.load();
   return { requests, history, router };
 }
