@@ -76,3 +76,19 @@ it("未登录直接访问登录页只检查会话，等待用户发起登录", a
   expect(router.state.location.pathname).toBe("/login");
   expect(requests).toEqual(["GET /api/user/auth/account"]);
 });
+
+it("从确认页进入批准成功页时重新鉴权，旧账号不能让失效会话通过", async () => {
+  const { router, history } = await loadPage(200);
+  const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 401 })));
+  vi.stubGlobal("fetch", fetch);
+  history.push("/device/auth/approved");
+  await router.load();
+  expect(router.state.location.pathname).toBe("/login");
+  expect(router.state.location.search).toMatchObject({ redirect: "/device/auth/approved" });
+});
+
+it("首页公开可访问，不查询账号", async () => {
+  const { router, requests } = await loadPage(401, { path: "/" });
+  expect(router.state.location.pathname).toBe("/");
+  expect(requests).toEqual([]);
+});

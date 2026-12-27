@@ -2,7 +2,7 @@ import { Button, OTPField } from "@base-ui/react";
 import { Field } from "@base-ui/react/field";
 import { AccountChanged, PairingUnavailable, UserCode } from "@rabi/contracts";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Navigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useRouter } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import { HttpApiError } from "effect/http-api";
 import { useState } from "react";
@@ -10,7 +10,13 @@ import { PairingPreview, PairingError } from "../components/PairingPreview.tsx";
 import { approveDeviceOptions } from "../mutations.ts";
 import { devicePreviewOptions } from "../queries.ts";
 
-const route = getRouteApi("/authenticated/device/auth");
+export const Route = createFileRoute("/_authenticated/device/auth/")({
+  validateSearch: (search) => ({
+    userCode: typeof search.userCode === "string" ? search.userCode : undefined,
+  }),
+  component: DeviceAuth,
+});
+
 const decodeUserCode = Schema.decodeUnknownOption(UserCode);
 
 function parseUserCode(input: string) {
@@ -21,15 +27,15 @@ function parseUserCode(input: string) {
   return decodeUserCode(normalized);
 }
 
-export function DeviceAuth() {
-  const { account } = route.useRouteContext();
+function DeviceAuth() {
+  const { account } = Route.useRouteContext();
   return <DeviceConfirmation key={account.userId} />;
 }
 
 function DeviceConfirmation() {
-  const { account } = route.useRouteContext();
-  const search = route.useSearch();
-  const navigate = route.useNavigate();
+  const { account } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [userCode, setUserCode] = useState(() =>
