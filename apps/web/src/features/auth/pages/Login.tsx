@@ -21,7 +21,7 @@ export const Route = createFileRoute("/login")({
     loginError: isWebLoginError(search.loginError) ? search.loginError : undefined,
   }),
   beforeLoad: async ({ context, search }) => {
-    const account = await context.queryClient.fetchQuery(currentAccountOptions);
+    const account = await context.queryClient.query(currentAccountOptions);
     if (Option.isSome(account)) {
       throw redirect({
         href: search.redirect ?? "/",

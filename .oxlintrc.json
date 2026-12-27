@@ -17,6 +17,10 @@
   },
   "overrides": [
     {
+      "files": ["apps/web/**/*.ts", "apps/web/**/*.tsx"],
+      "rules": { "typescript/no-deprecated": "error" }
+    },
+    {
       "files": ["apps/server/src/services/*.ts"],
       "rules": {
         "unicorn/filename-case": ["error", { "case": "pascalCase" }]

@@ -5,7 +5,7 @@ import { AuthError } from "./pages/AuthError.tsx";
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ context, location }) => {
-    const account = await context.queryClient.fetchQuery(currentAccountOptions);
+    const account = await context.queryClient.query(currentAccountOptions);
     if (Option.isNone(account)) {
       throw redirect({
         to: "/login",
