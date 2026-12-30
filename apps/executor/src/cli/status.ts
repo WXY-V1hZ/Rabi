@@ -2,7 +2,7 @@ import { Console, Effect, Option } from "effect";
 import type { CliError } from "effect/cli";
 import { toCliError } from "./errors.ts";
 import { CredentialStore } from "./services/CredentialStore.ts";
-import { Daemon } from "./services/Daemon.ts";
+import { Daemon, serviceHelp } from "./services/Daemon.ts";
 
 export const status = Effect.fn("executor.status")(
   function* () {
@@ -16,9 +16,7 @@ export const status = Effect.fn("executor.status")(
   },
   Effect.catchTags({
     DaemonNotInstalled: toCliError("本地服务不存在，请先安装 daemon 服务"),
-    DaemonOperationFailed: toCliError(
-      "查询本地服务状态失败，请运行 systemctl --user status rabi-daemon.service 查看详情",
-    ),
+    DaemonOperationFailed: toCliError("查询本地服务状态失败，" + serviceHelp),
     CredentialStoreError: (error) =>
       toCliError(`读取设备凭据失败，请检查 ${error.path} 的格式和读取权限`)(error),
   }),

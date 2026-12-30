@@ -1,4 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { powershell } from "./platform.ts";
 import { ExecutorConfig } from "../../config.ts";
 import { Match } from "effect";
 import { DeviceAccessToken, DeviceId } from "@rabi/contracts";
@@ -59,6 +60,28 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
             directory: credDir,
             prefix: ".credentials-",
           });
+          if (process.platform === "win32") {
+            yield* Effect.tryPromise({
+              try: () =>
+                powershell(
+                  `
+$acl=Get-Acl -LiteralPath $env:RABI_DIR
+$acl.SetAccessRuleProtection($true,$false)
+$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$rule=New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+$acl.SetAccessRule($rule)
+Set-Acl -LiteralPath $env:RABI_DIR -AclObject $acl
+`,
+                  { RABI_DIR: stagingDir },
+                ),
+              catch: () =>
+                new CredentialStoreError({
+                  operation: "save",
+                  path: credentialFilePath,
+                  message: "无法设置设备凭据访问权限",
+                }),
+            });
+          }
           const tempFilePath = path.join(stagingDir, "credentials");
           yield* fs.writeFileString(tempFilePath, content, {
             flag: "wx",
@@ -75,6 +98,7 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
               message: Match.valueTags(error, {
                 PlatformError: (e) => `无法保存设备凭据（${e.reason._tag}）`,
                 SchemaError: () => "无法编码设备凭据",
+                CredentialStoreError: (e) => e.message,
               }),
             }),
         ),

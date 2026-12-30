@@ -189,7 +189,7 @@ function setup(
         storedCredentials = Option.none();
       }),
     }),
-    Effect.provide(Daemon.layer),
+    Effect.provide(Daemon.systemdLayer),
     Effect.provideService(Spawner.ChildProcessSpawner, spawner),
   );
 

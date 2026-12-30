@@ -1,7 +1,7 @@
 import { Console, Effect } from "effect";
 import type { CliError } from "effect/cli";
 import { toCliError } from "./errors.ts";
-import { Daemon } from "./services/Daemon.ts";
+import { Daemon, serviceHelp } from "./services/Daemon.ts";
 
 export const restart = Effect.fn("executor.restart")(
   function* () {
@@ -11,8 +11,6 @@ export const restart = Effect.fn("executor.restart")(
   },
   Effect.catchTags({
     DaemonNotInstalled: toCliError("本地服务不存在，请先安装 daemon 服务"),
-    DaemonOperationFailed: toCliError(
-      "重启本地服务失败，请运行 systemctl --user status rabi-daemon.service 查看详情",
-    ),
+    DaemonOperationFailed: toCliError("重启本地服务失败，" + serviceHelp),
   }),
 ) satisfies () => Effect.Effect<void, CliError.UserError, unknown>;

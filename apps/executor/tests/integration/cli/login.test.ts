@@ -103,7 +103,7 @@ const readRecords = async (path: string) =>
     .split("\n")
     .map((line) => JSON.parse(line));
 
-it(
+it.runIf(process.platform === "linux")(
   "rabi login 在固定路径保存设备凭据并启动 daemon，再次登录复用凭据",
   () =>
     withLoginFixture(async ({ login, credentialPath, requestLog, startLog }) => {
@@ -157,7 +157,7 @@ it(
   12_000,
 );
 
-it(
+it.runIf(process.platform === "linux")(
   "rabi login 在 daemon 启动失败后保留设备凭据并提示重试入口",
   () =>
     withLoginFixture(
@@ -173,7 +173,7 @@ it(
   12_000,
 );
 
-it(
+it.runIf(process.platform === "linux")(
   "rabi login 在设备凭据保存失败后提示重新登录且跳过 daemon 启动",
   () =>
     withLoginFixture(
