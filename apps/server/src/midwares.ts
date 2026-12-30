@@ -1,46 +1,31 @@
 import {
   CurrentDeviceId,
   CurrentUserId,
-  DeviceAccessToken,
   DeviceAuth,
-  InvalidDeviceCredential,
   RabiApi,
   WebSessionAuth,
 } from "@rabi/contracts";
-import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
 import { ServerConfig } from "./config.ts";
-import { Db } from "./db/index.ts";
-import { devices } from "./db/schema.ts";
 import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
+import { DeviceAuthService } from "./services/DeviceAuth.ts";
 import { WebAuthService } from "./services/WebAuth.ts";
-import { decodeSecret, secretDigest } from "./utils.ts";
 
-// 待修复：将设备凭据查询移出中间件。
 export const DeviceAuthLayer = Layer.effect(
   DeviceAuth,
   Effect.gen(function* () {
-    const db = yield* Db;
+    const deviceAuth = yield* DeviceAuthService;
     return {
       bearer: (httpEffect, { credential }) =>
         Effect.gen(function* () {
-          const token = Redacted.value(credential);
-          if (!Schema.is(DeviceAccessToken.from)(token)) {
-            return yield* new InvalidDeviceCredential({});
-          }
-          const [device] = yield* db
-            .select({ id: devices.id })
-            .from(devices)
-            .where(eq(devices.accessTokenDigest, secretDigest(decodeSecret(token))))
-            .pipe(Effect.orDie);
-          if (device === undefined) return yield* new InvalidDeviceCredential({});
-          return yield* Effect.provideService(httpEffect, CurrentDeviceId, device.id);
+          const deviceId = yield* deviceAuth.authenticate(credential);
+          return yield* Effect.provideService(httpEffect, CurrentDeviceId, deviceId);
         }),
     };
   }),
-).pipe(Layer.provide(Db.layer));
+).pipe(Layer.provide(DeviceAuthService.layer));
 
 export const WebSessionAuthLayer = Layer.effect(
   WebSessionAuth,
