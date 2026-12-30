@@ -23,4 +23,4 @@
 - 设计或审查 Effect Service、Layer、请求级依赖或测试替身时，查构造、提供和共享规则。 [Effect 依赖注入规范](standards/effect-dependencies.md)
 - 设计或审查 Effect 错误通道、错误转换或 CLI 恢复提示时，查错误分类和边界处理规则。 [Effect 错误处理规范](standards/effect-errors.md)
 - 定义或审查 Schema、brand、Opaque 或 Schema 类时，查类型选择和编解码规则。 [Effect Schema 规范](standards/schema.md)
-- 编写或运行测试时，查测试层级、目录、断言原则和 Server 集成测试环境。 [测试规范](standards/tests.md)
+- 编写或运行测试时，查测试层级、目录、断言原则和 Server 集成测试环境和浏览器端到端测试。 [测试规范](standards/tests.md)
