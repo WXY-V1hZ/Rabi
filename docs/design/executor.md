@@ -10,8 +10,7 @@ CLI 和 daemon 以私有 workspace 包 `@rabi/executor` 一起交付，共用 `r
 apps/executor/
   src/
     cli/          # 设备接入、凭据存储与服务管理
-    daemon/       # 云端连接与设备执行，规划
-  systemd/        # Linux 用户服务单元，规划
+    daemon/       # 云端连接，设备执行待实现
 ```
 
 ## 跨平台运行约定
@@ -68,23 +67,31 @@ daemon 以同一账号读取设备凭据，缺少凭据时提示运行 `rabi log
 | ----------------- | ----------------------------------------------- | ----------------------- |
 | `RABI_SERVER_URL` | 服务端地址，配对使用其指定的 HTTP 或 HTTPS 协议 | `http://localhost:3000` |
 
-规划中的 `rabi daemon` 以前台进程运行，由各平台的用户级服务管理机制托管。Linux 使用 `systemd --user`。启用 lingering 后，用户服务可在开机时启动并在最后一个 SSH 会话退出后继续运行。此时重新连接 SSH 不会重新启动已手动停止的服务，可用 `rabi restart` 恢复。 [systemd 用户服务生命周期](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+`rabi daemon` 以前台进程运行。安装时记录当前 Node 和 CLI 的绝对路径以及服务端地址，移动项目、切换 Node 安装路径或更换地址后需要重新安装。用户服务不保存访问令牌。Linux 使用 `systemd --user`，macOS 使用 [LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)，Windows 使用[当前用户的登录计划任务](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)。启用 lingering 后，用户服务可在开机时启动并在最后一个 SSH 会话退出后继续运行。此时重新连接 SSH 不会重新启动已手动停止的服务，可用 `rabi restart` 恢复。 [systemd 用户服务生命周期](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
-| 命令           | 行为                                                 |
-| -------------- | ---------------------------------------------------- |
-| `rabi restart` | 使用已保存的凭据重启 daemon，服务停止时直接启动      |
-| `rabi stop`    | 停止 daemon，保留凭据                                |
-| `rabi status`  | 查看设备凭据是否已保存，以及本地服务的加载和运行状态 |
+| 命令             | 行为                                                 |
+| ---------------- | ---------------------------------------------------- |
+| `rabi install`   | 安装或更新用户服务，启用登录自启并请求立即启动       |
+| `rabi uninstall` | 停止并移除用户服务，保留设备凭据                     |
+| `rabi restart`   | 使用已保存的凭据重启 daemon，服务停止时直接启动      |
+| `rabi stop`      | 停止 daemon，保留凭据                                |
+| `rabi status`    | 查看设备凭据是否已保存，以及本地服务的加载和运行状态 |
 
-CLI 通过平台适配层判断本地服务是否存在，Linux 依据 systemd 报告的加载状态。服务不存在时，`restart` 和 `stop` 跳过操作，三个命令均给出对应提示并以非零退出。服务查询失败时，CLI 给出诊断命令。`status` 读取设备凭据失败时，提示实际读取的文件路径。设备在线状态通过 Web 查看。
+CLI 通过平台适配层判断本地服务是否存在，Linux 依据 systemd 报告的加载状态。服务不存在时，`restart` 和 `stop` 跳过操作，查询、重启和停止均给出对应提示并以非零退出。服务查询失败时，CLI 给出诊断命令。`status` 读取设备凭据失败时，提示实际读取的文件路径。设备在线状态通过 Web 查看。
 
 ## 连接与在线状态
 
 - daemon 通过 `GET /api/executor/connect` 主动发起 WSS 连接，通过 `Authorization: Bearer <accessToken>` 提交凭据。服务端验证成功后返回 `101 Switching Protocols` 并登记在线，凭据被拒绝时返回 `401`。凭据有效但未请求升级的普通 HTTP 请求返回 `400`。 [WebSocket 握手鉴权](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2.2)
 - 服务端默认每 15 秒发送一次带序号的 WebSocket `Ping`，daemon 通过 `Pong` 原样返回载荷。到下一次发送时仍未收到匹配的回复，服务端断开该连接。过期的回复不能延长连接寿命。首版由单个 Server 进程在内存中维护每台设备的当前连接。新连接握手成功后接替旧连接，服务端用关闭码 `4001` 通知旧连接。收到该关闭码的 daemon 停止自动重连，避免多个进程反复抢占。只有当前连接关闭或超时才会将设备标为离线。Web 从服务端获取设备在线状态。 [WebSocket Ping/Pong](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.2)
-- 临时断网时，daemon 按退避策略重连并复用凭据。用户删除设备后，服务端关闭该设备的当前连接，并拒绝使用旧凭据的后续握手。daemon 收到明确的凭据拒绝时停止重连，提示用户重新接入。
+- 连接关闭或 45 秒未收到心跳时，daemon 复用凭据重连。首次等待 1 秒，连续握手失败时等待时间翻倍，最长 30 秒，成功后重置。用户删除设备后，服务端使用关闭码 `4002` 关闭该设备的当前连接，并拒绝使用旧凭据的后续握手。daemon 收到明确的凭据拒绝时停止重连，提示用户重新接入。
 
-WSS 消息契约由共享契约包维护。重连退避参数待定。 [共享契约](../architecture.md#依赖关系)
+WSS 消息契约由共享契约包维护。 [共享契约](../architecture.md#依赖关系)
+
+## 设备管理
+
+Web 的 `/devices` 页面受会话保护，前台每三秒通过 `GET /api/user/device/list` 刷新当前账号的设备名称、设备 ID 和在线状态。设备 ID 在同名设备重新编号后保持不变。
+
+用户确认删除后，`POST /api/user/device/remove` 接收 `expectedUserId` 和 `deviceId`。账号发生变化时返回 `409`。服务端只删除当前账号的设备，并立即断开其连接。重复删除或目标不属于本账号均返回 `204`，不泄露其他账号的设备信息。远程删除不卸载本机服务。
 
 ## 首版验收
 
