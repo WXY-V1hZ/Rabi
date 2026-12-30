@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import { ApiClient } from "../../api.ts";
-import { runtime } from "../../runtime.ts";
+import { ApiClient } from "../../lib/api.ts";
+import { runtime } from "../../lib/runtime.ts";
 
 export function devicePreviewOptions(userId: string, userCode: string) {
   return queryOptions({

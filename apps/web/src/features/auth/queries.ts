@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { Effect } from "effect";
-import { ApiClient } from "../../api.ts";
-import { runtime } from "../../runtime.ts";
+import { ApiClient } from "../../lib/api.ts";
+import { runtime } from "../../lib/runtime.ts";
 
 const currentAccount = ApiClient.use((api) => api.webAuth.account()).pipe(
   Effect.asSome,

@@ -1,6 +1,6 @@
 import { mutationOptions } from "@tanstack/react-query";
-import { ApiClient } from "../../api.ts";
-import { runtime } from "../../runtime.ts";
+import { ApiClient } from "../../lib/api.ts";
+import { runtime } from "../../lib/runtime.ts";
 
 type Approval = Parameters<typeof ApiClient.Service.device.approve>[0]["payload"];
 

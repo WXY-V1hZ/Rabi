@@ -1,6 +1,6 @@
 import { Button } from "@base-ui/react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { urls } from "../../../api.ts";
+import { urls } from "../../../lib/api.ts";
 import { Option, Schema } from "effect";
 import { currentAccountOptions } from "../queries.ts";
 import { AuthError } from "./AuthError.tsx";

@@ -8,23 +8,22 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from "./routes/root";
-import { Route as routesHomeRouteImport } from "./routes/home";
-import { Route as featuresAuthAuthenticatedRouteImport } from "./features/auth/authenticated";
+import { Route as rootRouteImport } from "./app/root";
+import { Route as featuresHomePagesHomeRouteImport } from "./features/home/pages/Home";
+import { Route as appAuthenticatedRouteImport } from "./app/authenticated";
 import { Route as featuresAuthPagesLoginRouteImport } from "./features/auth/pages/Login";
 import { Route as featuresDevicePagesDeviceAuthRouteImport } from "./features/device/pages/DeviceAuth";
 import { Route as featuresDevicePagesDeviceApprovedRouteImport } from "./features/device/pages/DeviceApproved";
 
-const routesHomeRoute = routesHomeRouteImport.update({
+const featuresHomePagesHomeRoute = featuresHomePagesHomeRouteImport.update({
   id: "/",
   path: "/",
   getParentRoute: () => rootRouteImport,
 } as any);
-const featuresAuthAuthenticatedRoute =
-  featuresAuthAuthenticatedRouteImport.update({
-    id: "/_authenticated",
-    getParentRoute: () => rootRouteImport,
-  } as any);
+const appAuthenticatedRoute = appAuthenticatedRouteImport.update({
+  id: "/_authenticated",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const featuresAuthPagesLoginRoute = featuresAuthPagesLoginRouteImport.update({
   id: "/login",
   path: "/login",
@@ -34,31 +33,31 @@ const featuresDevicePagesDeviceAuthRoute =
   featuresDevicePagesDeviceAuthRouteImport.update({
     id: "/device/auth/",
     path: "/device/auth/",
-    getParentRoute: () => featuresAuthAuthenticatedRoute,
+    getParentRoute: () => appAuthenticatedRoute,
   } as any);
 const featuresDevicePagesDeviceApprovedRoute =
   featuresDevicePagesDeviceApprovedRouteImport.update({
     id: "/device/auth/approved",
     path: "/device/auth/approved",
-    getParentRoute: () => featuresAuthAuthenticatedRoute,
+    getParentRoute: () => appAuthenticatedRoute,
   } as any);
 
 export interface FileRoutesByFullPath {
-  "/": typeof routesHomeRoute;
+  "/": typeof featuresHomePagesHomeRoute;
   "/login": typeof featuresAuthPagesLoginRoute;
   "/device/auth/": typeof featuresDevicePagesDeviceAuthRoute;
   "/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
 }
 export interface FileRoutesByTo {
-  "/": typeof routesHomeRoute;
+  "/": typeof featuresHomePagesHomeRoute;
   "/login": typeof featuresAuthPagesLoginRoute;
   "/device/auth": typeof featuresDevicePagesDeviceAuthRoute;
   "/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
-  "/": typeof routesHomeRoute;
-  "/_authenticated": typeof featuresAuthAuthenticatedRouteWithChildren;
+  "/": typeof featuresHomePagesHomeRoute;
+  "/_authenticated": typeof appAuthenticatedRouteWithChildren;
   "/login": typeof featuresAuthPagesLoginRoute;
   "/_authenticated/device/auth/": typeof featuresDevicePagesDeviceAuthRoute;
   "/_authenticated/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
@@ -78,8 +77,8 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
-  routesHomeRoute: typeof routesHomeRoute;
-  featuresAuthAuthenticatedRoute: typeof featuresAuthAuthenticatedRouteWithChildren;
+  featuresHomePagesHomeRoute: typeof featuresHomePagesHomeRoute;
+  appAuthenticatedRoute: typeof appAuthenticatedRouteWithChildren;
   featuresAuthPagesLoginRoute: typeof featuresAuthPagesLoginRoute;
 }
 
@@ -89,14 +88,14 @@ declare module "@tanstack/react-router" {
       id: "/";
       path: "/";
       fullPath: "/";
-      preLoaderRoute: typeof routesHomeRouteImport;
+      preLoaderRoute: typeof featuresHomePagesHomeRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/_authenticated": {
       id: "/_authenticated";
       path: "";
       fullPath: "/";
-      preLoaderRoute: typeof featuresAuthAuthenticatedRouteImport;
+      preLoaderRoute: typeof appAuthenticatedRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/login": {
@@ -111,38 +110,35 @@ declare module "@tanstack/react-router" {
       path: "/device/auth";
       fullPath: "/device/auth/";
       preLoaderRoute: typeof featuresDevicePagesDeviceAuthRouteImport;
-      parentRoute: typeof featuresAuthAuthenticatedRoute;
+      parentRoute: typeof appAuthenticatedRoute;
     };
     "/_authenticated/device/auth/approved": {
       id: "/_authenticated/device/auth/approved";
       path: "/device/auth/approved";
       fullPath: "/device/auth/approved";
       preLoaderRoute: typeof featuresDevicePagesDeviceApprovedRouteImport;
-      parentRoute: typeof featuresAuthAuthenticatedRoute;
+      parentRoute: typeof appAuthenticatedRoute;
     };
   }
 }
 
-interface featuresAuthAuthenticatedRouteChildren {
+interface appAuthenticatedRouteChildren {
   featuresDevicePagesDeviceAuthRoute: typeof featuresDevicePagesDeviceAuthRoute;
   featuresDevicePagesDeviceApprovedRoute: typeof featuresDevicePagesDeviceApprovedRoute;
 }
 
-const featuresAuthAuthenticatedRouteChildren: featuresAuthAuthenticatedRouteChildren =
-  {
-    featuresDevicePagesDeviceAuthRoute: featuresDevicePagesDeviceAuthRoute,
-    featuresDevicePagesDeviceApprovedRoute:
-      featuresDevicePagesDeviceApprovedRoute,
-  };
+const appAuthenticatedRouteChildren: appAuthenticatedRouteChildren = {
+  featuresDevicePagesDeviceAuthRoute: featuresDevicePagesDeviceAuthRoute,
+  featuresDevicePagesDeviceApprovedRoute:
+    featuresDevicePagesDeviceApprovedRoute,
+};
 
-const featuresAuthAuthenticatedRouteWithChildren =
-  featuresAuthAuthenticatedRoute._addFileChildren(
-    featuresAuthAuthenticatedRouteChildren,
-  );
+const appAuthenticatedRouteWithChildren =
+  appAuthenticatedRoute._addFileChildren(appAuthenticatedRouteChildren);
 
 const rootRouteChildren: RootRouteChildren = {
-  routesHomeRoute: routesHomeRoute,
-  featuresAuthAuthenticatedRoute: featuresAuthAuthenticatedRouteWithChildren,
+  featuresHomePagesHomeRoute: featuresHomePagesHomeRoute,
+  appAuthenticatedRoute: appAuthenticatedRouteWithChildren,
   featuresAuthPagesLoginRoute: featuresAuthPagesLoginRoute,
 };
 export const routeTree = rootRouteImport
