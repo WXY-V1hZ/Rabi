@@ -13,6 +13,7 @@ export async function openPreview(outDir: string, target: string, provider: stri
       proxy: {
         "/api": {
           target,
+          ws: true,
           configure(proxy) {
             proxy.on("proxyRes", (response) => {
               const location = response.headers.location;

@@ -1,4 +1,4 @@
-import { createLogin } from "./cli.ts";
+import { createCli } from "./cli.ts";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdtemp, rm, stat } from "node:fs/promises";
@@ -86,8 +86,8 @@ it.for(["loaded", "not-found"] as const)(
   "本地服务状态为 %s 时，跨站登录批准配对后可复用设备凭据",
   async (service, context) => {
     const { home, publicOrigin, page } = await setup(context);
-    const login = await createLogin(home, publicOrigin, service, context.onTestFinished);
-    const first = login();
+    const cli = await createCli(home, publicOrigin, service, context.onTestFinished);
+    const first = cli();
     await expect.poll(() => first.output().includes("userCode="), { timeout: 5000 }).toBe(true);
     const link = first
       .output()
@@ -111,11 +111,30 @@ it.for(["loaded", "not-found"] as const)(
     await page.goto(link);
     await page.getByText("配对码不可用，请重新输入。").waitFor();
     expect(await page.getByRole("button", { name: "添加设备" }).count()).toBe(0);
-    const second = login();
+    const second = cli();
     await expect
       .poll(() => second.output().includes("该设备已被绑定"), { timeout: 5000 })
       .toBe(true);
     expect((await second.closed)[0]).toBe(0);
     expect(second.output().includes("userCode=")).toBe(false);
+    if (service === "loaded") {
+      await page.goto(publicOrigin + "/devices");
+      await page.getByText("离线", { exact: true }).waitFor();
+      const daemon = cli("daemon");
+      await expect.poll(daemon.output, { timeout: 5000 }).toContain("设备已连接");
+      await page.getByText("在线", { exact: true }).waitFor();
+      const replacement = cli("daemon");
+      await expect.poll(replacement.output, { timeout: 5000 }).toContain("设备已连接");
+      expect((await daemon.closed)[0]).toBe(0);
+      expect(daemon.output()).toContain("接替");
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "删除" }).click();
+      await page.getByText("还没有设备。", { exact: false }).waitFor();
+      expect((await replacement.closed)[0]).toBe(1);
+      expect(replacement.output()).toContain("rabi login");
+      const revoked = cli("daemon");
+      expect((await revoked.closed)[0]).toBe(1);
+      expect(revoked.output()).toContain("rabi login");
+    }
   },
 );
