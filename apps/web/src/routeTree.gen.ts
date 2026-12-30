@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from "./app/root";
 import { Route as featuresHomePagesHomeRouteImport } from "./features/home/pages/Home";
 import { Route as appAuthenticatedRouteImport } from "./app/authenticated";
 import { Route as featuresAuthPagesLoginRouteImport } from "./features/auth/pages/Login";
+import { Route as featuresDevicePagesDevicesRouteImport } from "./features/device/pages/Devices";
 import { Route as featuresDevicePagesDeviceAuthRouteImport } from "./features/device/pages/DeviceAuth";
 import { Route as featuresDevicePagesDeviceApprovedRouteImport } from "./features/device/pages/DeviceApproved";
 
@@ -29,6 +30,12 @@ const featuresAuthPagesLoginRoute = featuresAuthPagesLoginRouteImport.update({
   path: "/login",
   getParentRoute: () => rootRouteImport,
 } as any);
+const featuresDevicePagesDevicesRoute =
+  featuresDevicePagesDevicesRouteImport.update({
+    id: "/devices",
+    path: "/devices",
+    getParentRoute: () => appAuthenticatedRoute,
+  } as any);
 const featuresDevicePagesDeviceAuthRoute =
   featuresDevicePagesDeviceAuthRouteImport.update({
     id: "/device/auth/",
@@ -45,12 +52,14 @@ const featuresDevicePagesDeviceApprovedRoute =
 export interface FileRoutesByFullPath {
   "/": typeof featuresHomePagesHomeRoute;
   "/login": typeof featuresAuthPagesLoginRoute;
+  "/devices": typeof featuresDevicePagesDevicesRoute;
   "/device/auth/": typeof featuresDevicePagesDeviceAuthRoute;
   "/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof featuresHomePagesHomeRoute;
   "/login": typeof featuresAuthPagesLoginRoute;
+  "/devices": typeof featuresDevicePagesDevicesRoute;
   "/device/auth": typeof featuresDevicePagesDeviceAuthRoute;
   "/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
 }
@@ -59,19 +68,22 @@ export interface FileRoutesById {
   "/": typeof featuresHomePagesHomeRoute;
   "/_authenticated": typeof appAuthenticatedRouteWithChildren;
   "/login": typeof featuresAuthPagesLoginRoute;
+  "/_authenticated/devices": typeof featuresDevicePagesDevicesRoute;
   "/_authenticated/device/auth/": typeof featuresDevicePagesDeviceAuthRoute;
   "/_authenticated/device/auth/approved": typeof featuresDevicePagesDeviceApprovedRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: "/" | "/login" | "/device/auth/" | "/device/auth/approved";
+  fullPaths:
+    "/" | "/login" | "/devices" | "/device/auth/" | "/device/auth/approved";
   fileRoutesByTo: FileRoutesByTo;
-  to: "/" | "/login" | "/device/auth" | "/device/auth/approved";
+  to: "/" | "/login" | "/devices" | "/device/auth" | "/device/auth/approved";
   id:
     | "__root__"
     | "/"
     | "/_authenticated"
     | "/login"
+    | "/_authenticated/devices"
     | "/_authenticated/device/auth/"
     | "/_authenticated/device/auth/approved";
   fileRoutesById: FileRoutesById;
@@ -105,6 +117,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof featuresAuthPagesLoginRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/_authenticated/devices": {
+      id: "/_authenticated/devices";
+      path: "/devices";
+      fullPath: "/devices";
+      preLoaderRoute: typeof featuresDevicePagesDevicesRouteImport;
+      parentRoute: typeof appAuthenticatedRoute;
+    };
     "/_authenticated/device/auth/": {
       id: "/_authenticated/device/auth/";
       path: "/device/auth";
@@ -123,11 +142,13 @@ declare module "@tanstack/react-router" {
 }
 
 interface appAuthenticatedRouteChildren {
+  featuresDevicePagesDevicesRoute: typeof featuresDevicePagesDevicesRoute;
   featuresDevicePagesDeviceAuthRoute: typeof featuresDevicePagesDeviceAuthRoute;
   featuresDevicePagesDeviceApprovedRoute: typeof featuresDevicePagesDeviceApprovedRoute;
 }
 
 const appAuthenticatedRouteChildren: appAuthenticatedRouteChildren = {
+  featuresDevicePagesDevicesRoute: featuresDevicePagesDevicesRoute,
   featuresDevicePagesDeviceAuthRoute: featuresDevicePagesDeviceAuthRoute,
   featuresDevicePagesDeviceApprovedRoute:
     featuresDevicePagesDeviceApprovedRoute,

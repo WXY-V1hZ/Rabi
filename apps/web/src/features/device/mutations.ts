@@ -14,3 +14,16 @@ export function approveDeviceOptions(userId: string, userCode: string | undefine
     gcTime: 0,
   });
 }
+
+type Removal = Parameters<typeof ApiClient.Service.device.remove>[0]["payload"];
+
+export function removeDeviceOptions(userId: string) {
+  return mutationOptions({
+    mutationKey: ["device", userId, "remove"],
+    mutationFn: (payload: Removal) =>
+      runtime.runPromise(ApiClient.use((api) => api.device.remove({ payload }))),
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+  });
+}
