@@ -68,7 +68,7 @@ export const ExecutorAuthHandlers = HttpApiBuilder.group(RabiApi, "executorAuth"
 
                 if (pairing === undefined) return yield* new PairingUnavailable({});
 
-                // 加锁后按数据库当前时间复核有效期。
+                // 等待行锁期间配对可能过期，拿到锁后需重新检查。
                 const [unexpired] = yield* tx
                   .select({ userCode: devicePairings.userCode })
                   .from(devicePairings)
@@ -103,10 +103,7 @@ export const ExecutorAuthHandlers = HttpApiBuilder.group(RabiApi, "executorAuth"
               }),
             { isolationLevel: "read committed" },
           )
-          .pipe(
-            // 和现有 approve 一样，数据库错误转为 die，保留 PairingUnavailable 作为预期错误。
-            Effect.catchTags({ EffectDrizzleQueryError: Effect.die, SqlError: Effect.die }),
-          );
+          .pipe(Effect.catchTags({ EffectDrizzleQueryError: Effect.die, SqlError: Effect.die }));
       }),
       check: Effect.fnUntraced(function* () {
         const deviceId = yield* CurrentDeviceId;

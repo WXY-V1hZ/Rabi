@@ -12,7 +12,6 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-// 领域实体
 export const users = pgTable(
   "users",
   {
@@ -42,7 +41,6 @@ export const devices = pgTable(
   ],
 );
 
-// Web 认证
 export const webSessions = pgTable(
   "web_sessions",
   {
@@ -83,7 +81,6 @@ export const oauthLoginAttempts = pgTable(
   ],
 );
 
-// 设备配对
 export const devicePairings = pgTable(
   "device_pairings",
   {

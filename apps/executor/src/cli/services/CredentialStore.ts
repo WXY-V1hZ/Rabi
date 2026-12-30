@@ -33,8 +33,7 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
 
       const load = fs.readFileString(credentialFilePath).pipe(
         Effect.flatMap(Credential.decodeJson),
-        Effect.asSome, // 解码后作为 Option 返回
-        // 如果文件不存在则直接返回 none
+        Effect.asSome,
         Effect.catchReason("PlatformError", "NotFound", () =>
           Effect.succeed(Option.none<Credential>()),
         ),
@@ -56,7 +55,6 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
           const content = yield* Credential.encodeJson(credential);
           const credDir = path.dirname(credentialFilePath);
           yield* fs.makeDirectory(credDir, { recursive: true, mode: 0o700 });
-          // 在临时目录中写入临时文件
           const stagingDir = yield* fs.makeTempDirectoryScoped({
             directory: credDir,
             prefix: ".credentials-",
@@ -66,7 +64,6 @@ export class CredentialStore extends Context.Service<CredentialStore>()(
             flag: "wx",
             mode: 0o600,
           });
-          // 原子替换为目标文件
           yield* fs.rename(tempFilePath, credentialFilePath);
         },
         Effect.scoped,

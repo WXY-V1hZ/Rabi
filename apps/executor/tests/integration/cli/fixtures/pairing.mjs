@@ -5,7 +5,6 @@ const { serverUrl, pairing, credentials, requestLog, blockCredentialSave } = JSO
   readFileSync(process.env.RABI_TEST_PAIRING_FIXTURE, "utf8"),
 );
 
-// Exercise manual confirmation when the default browser is unavailable.
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier !== "open") return nextResolve(specifier, context);

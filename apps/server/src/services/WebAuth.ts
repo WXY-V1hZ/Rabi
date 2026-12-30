@@ -168,7 +168,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             .returning({ userId: webSessions.userId });
           if (updated) return Option.some({ userId: updated.userId, renewed: true });
 
-          // Another request may have renewed the session, or it may have expired or been deleted.
+          // 其他请求可能已续期，需重新确认会话是否仍然有效。
           const [current] = yield* db
             .select({ userId: webSessions.userId })
             .from(webSessions)

@@ -16,7 +16,7 @@ export const WebRedirect = Schema.String.check(
     if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return false;
     if (Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))
       return false;
-    // Dot segments can normalize a local path into a network-path reference.
+    // 路径规范化可能将 /a/..//host 变为 //host，导致跳转到外站。
     return !new URL(value, "https://rabi.invalid").pathname.startsWith("//");
   }),
 );
@@ -31,7 +31,7 @@ const githubLogin = HttpApiEndpoint.get("githubLogin", "/github/login", {
   error: [HttpApiError.BadRequestNoContent, HttpApiError.ServiceUnavailableNoContent],
 });
 
-// Let the handler redirect duplicate or missing callback parameters as invalid attempts.
+// 参数缺失或重复时，由处理器统一重定向并报告登录尝试无效。
 const callbackParam = Schema.optionalKey(Schema.Array(Schema.String));
 
 const githubCallback = HttpApiEndpoint.get("githubCallback", "/github/callback", {

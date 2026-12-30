@@ -14,7 +14,6 @@ export const login = Effect.fn("executor.login")(
 
     const { hostname, serverUrl, authRelativeUrl } = yield* ExecutorConfig;
 
-    // 检查是否已有凭据
     const credential = yield* credentialStore.load.pipe(
       Effect.catchTag("CredentialStoreError", toCliError("读取凭据失败")),
     );
@@ -35,14 +34,12 @@ export const login = Effect.fn("executor.login")(
     });
 
     const token = yield* Effect.gen(function* () {
-      // 构造完整的授权地址
       const authBaseUrl = new URL(serverUrl);
       if (!authBaseUrl.pathname.endsWith("/")) {
         authBaseUrl.pathname += "/";
       }
       const authUrl = new URL(authRelativeUrl, authBaseUrl);
       authUrl.searchParams.set("userCode", pairing.userCode);
-      // 后台唤起浏览器
       const browser = yield* Browser;
       yield* browser.open(authUrl).pipe(
         Effect.catchTag("BrowserOpenError", () =>
@@ -51,7 +48,6 @@ export const login = Effect.fn("executor.login")(
         Effect.forkChild,
       );
       yield* Console.log(`授权地址：${authUrl.href}`);
-      // 轮询获取 Token
       while (true) {
         const token = yield* api.auth
           .token({

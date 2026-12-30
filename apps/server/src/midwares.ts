@@ -18,7 +18,7 @@ import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts
 import { WebAuthService } from "./services/WebAuth.ts";
 import { decodeSecret, secretDigest } from "./utils.ts";
 
-// FIXME: 查询数据库不应在中间件做
+// 待修复：将设备凭据查询移出中间件。
 export const DeviceAuthLayer = Layer.effect(
   DeviceAuth,
   Effect.gen(function* () {
