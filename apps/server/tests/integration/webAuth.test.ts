@@ -182,6 +182,7 @@ describe("Web 登录", () => {
   it.each([
     ["error=access_denied", "cancelled"],
     ["code=one&code=two", "invalid_attempt"],
+    ["code=one&iss=https://github.com", "invalid_attempt"],
     ["code=unavailable", "unavailable"],
   ])("回调 %s 返回登录页和 %s", async (query, loginError) => {
     const result = await callback(

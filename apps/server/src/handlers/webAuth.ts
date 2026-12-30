@@ -63,6 +63,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
       githubCallback: Effect.fnUntraced(function* ({ query, request }) {
         const [state] = query.state ?? [];
         if (query.state?.length !== 1 || state === undefined) {
+          yield* Effect.logWarning("GitHub 登录失败：回调缺少 state 或参数重复");
           return redirectToWeb(null, "invalid_attempt");
         }
 
@@ -72,14 +73,27 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
             Effect.orDie,
           );
 
+        const browserNonce = request.cookies[cookieName];
         return yield* webAuth
           .completeLogin({
             redirectUri,
             state,
-            browserNonce: request.cookies[cookieName],
+            browserNonce,
             parameters: new URL(request.url, origin).searchParams,
           })
           .pipe(
+            Effect.tapError((error) => {
+              if (error._tag === "InvalidLoginAttempt") {
+                return Effect.logWarning(
+                  browserNonce === undefined
+                    ? "GitHub 登录失败：未收到匹配的登录 Cookie"
+                    : "GitHub 登录失败：登录尝试已过期、已使用或与浏览器不匹配",
+                );
+              }
+              return error.reason === "invalid_attempt"
+                ? Effect.logWarning("GitHub 登录失败：授权响应参数校验失败")
+                : Effect.void;
+            }),
             Effect.flatMap(({ token, redirect }) =>
               setWebSessionCookie(redirectToWeb(redirect), token, secureCookies).pipe(
                 Effect.flatMap(expireLoginCookie),
