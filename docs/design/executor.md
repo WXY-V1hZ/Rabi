@@ -1,6 +1,6 @@
 # Rabi Executor 设计
 
-Executor 运行在用户设备上。CLI 负责设备接入和本地服务管理，daemon 负责维持云端连接，并在授权工作区内执行任务。首版以 Linux 上的设备接入、在线状态和断网重连为目标。 [产品需求](../../PRD.md) · [领域术语](../../GLOSSARY.md)
+Executor 运行在用户设备上。CLI 负责设备接入和本地服务管理，daemon 负责维持云端连接，并在授权工作区内执行任务。Executor 面向 macOS、Linux 和 Windows，Server 部署在 Linux 上。先在 Linux 验证完整流程，再分别适配和验证 macOS 与 Windows。 [产品需求](../../PRD.md) · [领域术语](../../GLOSSARY.md)
 
 ## 目录与职责
 
@@ -13,6 +13,12 @@ apps/executor/
     daemon/       # 云端连接与设备执行，规划
   systemd/        # Linux 用户服务单元，规划
 ```
+
+## 跨平台运行约定
+
+- 三个平台共用配对、连接、心跳和重连逻辑。服务托管、凭据保护和系统命令由平台适配层处理。
+- daemon 以安装它的普通操作系统账号运行，不要求提权。同一台机器上的不同账号分别管理自己的服务和凭据，停止一个账号的服务不影响其他账号。
+- 安装后默认在用户登录操作系统时启动 daemon。手动停止后保持停止，直到用户主动启动服务或下一次用户服务环境启动。停止操作保留登录自启设置。
 
 ## 设备接入
 
@@ -29,12 +35,12 @@ CLI 发起设备配对并轮询兑换，用户在 [Web 确认页](web-auth.md#�
 
 配对借鉴 RFC 8628 的浏览器确认和 CLI 轮询流程，使用 Rabi 的 JSON 契约。Executor 接口负责发起和兑换，用户接口负责预览和批准。 [共享契约](../../packages/contracts) · [HTTP 接口划分](../architecture.md#依赖关系) · [设备配对数据库设计](../database/device-pairing-db.md)
 
-| 端点                            | JSON 请求体                         | 成功响应                                                                                            |
-| ------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST /api/executor/auth/pair`  | `deviceName`                        | `201`，返回 `userCode`、`deviceCode`、`expiresInSeconds`、`pollIntervalSeconds`                     |
-| `POST /api/executor/auth/token` | `deviceCode`                        | `200`，待批准时返回 `status: "pending"`。成功兑换时返回 `status: "ok"`、`deviceId` 和 `accessToken` |
-| `GET /api/executor/auth/check`  | 无，使用 Bearer 设备凭据            | `200`，返回 `deviceId`                                                                              |
-| `POST /api/user/device/preview` | `userCode`                          | `200`，返回待批准配对的 `deviceName`                                                                |
+| 端点                            | JSON 请求体                                                      | 成功响应                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `POST /api/executor/auth/pair`  | `deviceName`                                                     | `201`，返回 `userCode`、`deviceCode`、`expiresInSeconds`、`pollIntervalSeconds`                     |
+| `POST /api/executor/auth/token` | `deviceCode`                                                     | `200`，待批准时返回 `status: "pending"`。成功兑换时返回 `status: "ok"`、`deviceId` 和 `accessToken` |
+| `GET /api/executor/auth/check`  | 无，使用 Bearer 设备凭据                                         | `200`，返回 `deviceId`                                                                              |
+| `POST /api/user/device/preview` | `userCode`                                                       | `200`，返回待批准配对的 `deviceName`                                                                |
 | `POST /api/user/device/approve` | `userCode`、用户确认的 `deviceName`、页面账号的 `expectedUserId` | `204`，响应体为空                                                                                   |
 
 - 确认链接使用服务端地址下的 `/device/auth?userCode=…`。服务端在每次预览和批准时验证当前 Web 会话。预览只对有效且待批准的配对返回发起时的设备名。首次批准需在配对仍有效且待批准时完成，服务端以批准请求的会话确定批准账号，并记录批准时提交的设备名。
@@ -43,18 +49,18 @@ CLI 发起设备配对并轮询兑换，用户在 [Web 确认页](web-auth.md#�
 - `deviceName` 去掉首尾空白后须为 1 至 100 个字符。配对有效期和最短轮询间隔以秒为单位，由服务端下发，默认分别为 600 秒和 5 秒。
 - 用户点击「添加设备」才提交批准。取消或关闭页面后，未批准的配对等待至过期。CLI 支持按 `Ctrl+C` 停止本地轮询。
 
-| 响应                     | 条件                                                                                                   | 客户端行为                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                               | Web 提示修正输入。CLI 报告请求无效并结束命令                                                                                               |
-| `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                             | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对                                                                    |
-| `404 PairingUnavailable` | CLI 兑换码查不到、已过期或已兑换。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示运行 `rabi login` 重试。Web 提示本次配对已不可用。                                                                       |
-| `409 AccountChanged` | 批准请求的 `expectedUserId` 与当前 Web 会话账号不一致，配对保持不变 | Web 丢弃编辑过的设备名，重新获取账号和配对信息，由用户再次确认。 |
+| 响应                     | 条件                                                                                                   | 客户端行为                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `400 Bad Request`        | 请求体无效，例如设备名留空或缺少所需的码                                                               | Web 提示修正输入。CLI 报告请求无效并结束命令                            |
+| `401 Unauthorized`       | Web 会话缺失或已过期，或服务端拒绝设备凭据                                                             | Web 引导用户登录后回到确认页。`rabi login` 在设备凭据被拒绝后发起新配对 |
+| `404 PairingUnavailable` | CLI 兑换码查不到、已过期或已兑换。Web 短码查不到、已过期或配对已批准，符合幂等规则的重复批准返回 `204` | CLI 停止轮询并提示运行 `rabi login` 重试。Web 提示本次配对已不可用。    |
+| `409 AccountChanged`     | 批准请求的 `expectedUserId` 与当前 Web 会话账号不一致，配对保持不变                                    | Web 丢弃编辑过的设备名，重新获取账号和配对信息，由用户再次确认。        |
 
 预览和批准的 `400` 和 `401` 响应体为空。`404` 的 JSON 响应体为 `{ "_tag": "PairingUnavailable" }`。`409` 的 JSON 响应体为 `{ "_tag": "AccountChanged" }`。
 
 ## 凭据与进程
 
-服务端为每台设备随机签发独立的 `accessToken`，设备删除前可复用。CLI 将 `deviceId` 和 `accessToken` 原子保存到 `~/.rabi/credential.json`，文件权限为 `0600`。凭据文件格式错误或无法读取时，`rabi login` 报错并退出。
+服务端为每台设备随机签发独立的 `accessToken`，设备删除前可复用。CLI 将 `deviceId` 和 `accessToken` 原子保存到 `~/.rabi/credential.json`，限制其他普通账号读取或修改凭据。Linux 和 macOS 使用 `0600` 文件权限，Windows 使用访问控制列表。凭据文件格式错误或无法读取时，`rabi login` 报错并退出。
 
 daemon 以同一账号读取设备凭据，缺少凭据时提示运行 `rabi login` 并退出。
 
@@ -62,7 +68,7 @@ daemon 以同一账号读取设备凭据，缺少凭据时提示运行 `rabi log
 | ----------------- | ----------------------------------------------- | ----------------------- |
 | `RABI_SERVER_URL` | 服务端地址，配对使用其指定的 HTTP 或 HTTPS 协议 | `http://localhost:3000` |
 
-规划中的 `rabi daemon` 以前台进程运行，由 `systemd --user` 托管。启用 lingering 后，退出最后一个 SSH 会话，daemon 仍可继续运行。开机自启放到下一阶段。 [systemd 用户服务生命周期](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+规划中的 `rabi daemon` 以前台进程运行，由各平台的用户级服务管理机制托管。Linux 使用 `systemd --user`。启用 lingering 后，用户服务可在开机时启动并在最后一个 SSH 会话退出后继续运行。此时重新连接 SSH 不会重新启动已手动停止的服务，可用 `rabi restart` 恢复。 [systemd 用户服务生命周期](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
 | 命令           | 行为                                                 |
 | -------------- | ---------------------------------------------------- |
@@ -70,11 +76,11 @@ daemon 以同一账号读取设备凭据，缺少凭据时提示运行 `rabi log
 | `rabi stop`    | 停止 daemon，保留凭据                                |
 | `rabi status`  | 查看设备凭据是否已保存，以及本地服务的加载和运行状态 |
 
-CLI 用 systemd 报告的加载状态判断本地服务是否存在。服务不存在时，`restart` 和 `stop` 跳过操作，三个命令均给出对应提示并以非零退出。服务查询失败时，CLI 给出诊断命令。`status` 读取设备凭据失败时，提示实际读取的文件路径。设备在线状态通过 Web 查看。
+CLI 通过平台适配层判断本地服务是否存在，Linux 依据 systemd 报告的加载状态。服务不存在时，`restart` 和 `stop` 跳过操作，三个命令均给出对应提示并以非零退出。服务查询失败时，CLI 给出诊断命令。`status` 读取设备凭据失败时，提示实际读取的文件路径。设备在线状态通过 Web 查看。
 
 ## 连接与在线状态
 
-- daemon 主动发起 WSS 连接，通过 `Authorization: Bearer <accessToken>` 提交凭据。服务端验证成功后返回 `101 Switching Protocols` 并登记在线，凭据被拒绝时返回 `401`。 [WebSocket 握手鉴权](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2.2)
+- daemon 通过 `GET /api/executor/connect` 主动发起 WSS 连接，通过 `Authorization: Bearer <accessToken>` 提交凭据。服务端验证成功后返回 `101 Switching Protocols` 并登记在线，凭据被拒绝时返回 `401`。凭据有效但未请求升级的普通 HTTP 请求返回 `400`。 [WebSocket 握手鉴权](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2.2)
 - 服务端定期发送 `Ping`，daemon 响应 `Pong`。一台设备只有一个当前连接，新连接会接替并关闭旧连接。只有当前连接关闭或超时才会将设备标为离线。Web 从服务端获取设备在线状态。 [WebSocket Ping/Pong](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.2)
 - 临时断网时，daemon 按退避策略重连并复用凭据。用户删除设备后，服务端关闭该设备的当前连接，并拒绝使用旧凭据的后续握手。daemon 收到明确的凭据拒绝时停止重连，提示用户重新接入。
 
@@ -85,7 +91,7 @@ WSS 消息契约由共享契约包维护。心跳和退避参数待定。 [共�
 - 配对成功兑换但响应丢失时，CLI 再次兑换收到 `404`，服务端只有一条设备记录。CLI 提示运行 `rabi login` 重试。
 - CLI 收到设备凭据但保存失败时，提示运行 `rabi login` 重试。只有保存成功才请求启动 daemon。
 - 无效凭据无法上线。设备临时断网后显示离线，重连后恢复在线。旧连接迟到的关闭事件不影响当前连接。
-- 配对成功后 daemon 可独立上线。启用 lingering 后，退出最后一个 SSH 会话仍可保持在线。
+- 已配对用户登录操作系统后，设备自动上线，无需打开 CLI 或 Web。Linux 启用 lingering 后，退出最后一个 SSH 会话仍可保持在线。
 - 停止服务后设备离线，重启服务使用原凭据重新上线。服务正在运行时，重启命令会替换 daemon 进程并重新建立连接。
 - 用户在 Web 删除设备后，服务端关闭该设备的现有连接，使用旧凭据的校验和握手均返回 `401`。
 
