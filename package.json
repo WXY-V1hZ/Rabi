@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "web": "pnpm --filter @rabi/web dev",
+    "server": "pnpm --filter @rabi/server dev",
     "cli": "pnpm --filter @rabi/executor cli",
     "test": "pnpm -r --no-bail run test",
     "test:e2e": "pnpm --filter @rabi/server test:e2e",
