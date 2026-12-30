@@ -5,6 +5,7 @@
     "web": "pnpm --filter @rabi/web dev",
     "cli": "pnpm --filter @rabi/executor cli",
     "test": "pnpm -r --no-bail run test",
+    "test:e2e": "pnpm --filter @rabi/server test:e2e",
     "typecheck": "pnpm -r --no-bail run typecheck",
     "prepare": "husky && effect-tsgo patch --oxlint",
     "db:push": "pnpm --filter @rabi/server drizzle-kit push",

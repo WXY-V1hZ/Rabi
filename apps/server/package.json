@@ -9,6 +9,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "test": "vitest run --silent=passed-only",
+    "test:e2e": "vitest run --config tests/e2e/vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "drizzle-kit": "^1.0.0-rc.6",
+    "playwright": "^1.66.1",
     "vitest": "^5.1.2"
   }
 }

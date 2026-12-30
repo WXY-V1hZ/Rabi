@@ -14,7 +14,7 @@ const authPath = "/api/user/auth";
 
 export async function openTestServer(
   onCleanup: (cleanup: () => Promise<void>) => void,
-  { githubConfigured = true } = {},
+  { githubConfigured = true, getWebOrigin = async (target: string) => target } = {},
 ) {
   const dbUrl = new URL(
     process.env.RABI_TEST_DATABASE_URL ?? "postgres://rabi:rabi_dev@127.0.0.1:5432/rabi",
@@ -46,7 +46,8 @@ export async function openTestServer(
     RABI_GITHUB_CLIENT_ID: githubConfigured ? "test-client" : undefined,
     RABI_GITHUB_CLIENT_SECRET: githubConfigured ? "test-secret" : undefined,
   };
-  const child = spawn(process.execPath, [serverFixture, origin], { env });
+  const publicOrigin = await getWebOrigin(origin);
+  const child = spawn(process.execPath, [serverFixture, origin, publicOrigin], { env });
   child.stdin.end(dbUrl.href);
   const closed = once(child, "close");
   onCleanup(async () => {
@@ -75,5 +76,5 @@ export async function openTestServer(
     throw new Error(`Server did not start for the integration tests\n${logs}`, { cause });
   }
 
-  return { origin, request, db };
+  return { origin, request, db, publicOrigin, hasLog: (message: string) => logs.includes(message) };
 }

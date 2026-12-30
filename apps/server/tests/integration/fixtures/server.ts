@@ -6,8 +6,8 @@ import { Effect, Layer, Redacted } from "effect";
 import { ServerConfig } from "../../../src/config.ts";
 import { HttpServerLive } from "../../../src/index.ts";
 
-const [originArg] = process.argv.slice(2);
-assert.ok(originArg);
+const [serverArg, originArg] = process.argv.slice(2);
+assert.ok(serverArg && originArg);
 const origin = new URL(originArg);
 const databaseUrl = Redacted.make(await text(process.stdin));
 
@@ -47,7 +47,7 @@ const config = Layer.effect(
   ServerConfig.make.pipe(
     Effect.map((defaults) => ({
       ...defaults,
-      port: Number(origin.port),
+      port: Number(new URL(serverArg).port),
       databaseUrl,
       webAuth: { ...defaults.webAuth, origin },
     })),
