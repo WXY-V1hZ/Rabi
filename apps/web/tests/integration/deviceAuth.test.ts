@@ -468,3 +468,34 @@ it("重新聚焦不刷新预览，离开后再次进入同一短码重新预览"
   await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("laptop"));
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("批准期间离开后重进同一配对，旧请求结束前不能再次提交", async () => {
+  let resolveApproval!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    resolveApproval = resolve;
+  });
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ deviceName: "studio" }))
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({ deviceName: "studio" }));
+  vi.stubGlobal("fetch", fetch);
+  const path = "/device/auth?userCode=ABCD1234";
+  const router = await renderPage(path, () => Response.json(account));
+  await vi.waitFor(() => expect(deviceNameInput()?.value).toBe("studio"));
+  approve();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  router.history.push("/");
+  await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Rabi"));
+  router.history.push(path);
+  await vi.waitFor(() => expect(deviceNameInput()?.disabled).toBe(true));
+  const submitting = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "正在添加…",
+  );
+  expect(submitting?.disabled).toBe(true);
+  submitting!.click();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  resolveApproval(new Response(null, { status: 503 }));
+  await vi.waitFor(() => expect(deviceNameInput()?.disabled).toBe(false));
+  expect(router.state.location.href).toBe(path);
+});
