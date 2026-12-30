@@ -21,7 +21,6 @@ const decodeUserCode = Schema.decodeUnknownOption(UserCode);
 
 function parseUserCode(input: string) {
   const normalized = input
-    // 转大写，去横杠
     .replace(/^([a-zA-Z0-9]{4})-/, "$1")
     .replace(/[a-z]/g, (char) => char.toUpperCase());
   return decodeUserCode(normalized);
@@ -61,13 +60,13 @@ function DeviceConfirmation() {
   }
 
   function handleApprove(deviceName: string) {
-    if (validUserCode === undefined || isSubmitting) return;
-    // Mutation observers notify React asynchronously, even for back-to-back clicks.
+    if (validUserCode === undefined) return;
+    // 连续点击时界面可能尚未更新，提交前需直接检查缓存。
     if (queryClient.isMutating(filter)) return;
     approval.mutate(
       { userCode: validUserCode, deviceName, expectedUserId: account.userId },
       {
-        // Only the still-mounted confirmation may initiate account recovery.
+        // 确认页卸载后不应再触发账号恢复。
         onError(error) {
           if (!(error instanceof AccountChanged)) return;
           queryClient.removeQueries({
