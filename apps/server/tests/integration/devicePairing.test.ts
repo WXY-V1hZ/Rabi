@@ -1,6 +1,7 @@
 import { CheckResponse, PairResponse, TokenResponse } from "@rabi/contracts";
 import { Redacted, Schema } from "effect";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { get } from "node:http";
 import { beforeAll, describe, expect, it } from "vitest";
 import { openTestServer } from "../helpers/server.ts";
 
@@ -395,5 +396,50 @@ describe("设备配对与设备凭据", () => {
     const deleted = await check(accessToken);
     expect(deleted.status).toBe(401);
     expect(deleted.headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
+  });
+
+  function handshake(authorization?: string) {
+    return new Promise<number | undefined>((resolve, reject) => {
+      const request = get(server.origin + "/api/executor/connect", {
+        headers: {
+          connection: "Upgrade",
+          upgrade: "websocket",
+          "sec-websocket-version": "13",
+          "sec-websocket-key": randomBytes(16).toString("base64"),
+          ...(authorization === undefined ? {} : { authorization }),
+        },
+      });
+      request.on("error", reject);
+      request.on("response", (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      request.on("upgrade", (response, socket) => {
+        socket.destroy();
+        resolve(response.statusCode);
+      });
+    });
+  }
+
+  it("WebSocket 握手拒绝缺失、格式错误和未知的设备凭据", async () => {
+    expect(await handshake()).toBe(401);
+    expect(await handshake("Bearer invalid")).toBe(401);
+    expect(await handshake("Bearer " + "0".repeat(64))).toBe(401);
+  });
+
+  it("设备配对后可升级连接，删除设备后旧凭据无法再次握手", async () => {
+    const user = await createWebUser();
+    const pairing = await beginPairing();
+    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
+    const credentials = await redeemCredentials(Redacted.value(pairing.deviceCode));
+    const token = Redacted.value(credentials.accessToken);
+    expect(await handshake("Basic " + token)).toBe(401);
+    const plain = await server.request("/api/executor/connect", {
+      headers: { authorization: "Bearer " + token },
+    });
+    expect(plain.status).toBe(400);
+    expect(await handshake("Bearer " + token)).toBe(101);
+    await server.db.execute("delete from devices where id = $1", [credentials.deviceId]);
+    expect(await handshake("Bearer " + token)).toBe(401);
   });
 });
