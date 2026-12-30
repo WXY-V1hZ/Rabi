@@ -442,4 +442,36 @@ describe("设备配对与设备凭据", () => {
     await server.db.execute("delete from devices where id = $1", [credentials.deviceId]);
     expect(await handshake("Bearer " + token)).toBe(401);
   });
+
+  it("同一设备重新连接后，旧连接收到替换通知，新连接仍能被下一次连接接替", async ({
+    onTestFinished,
+  }) => {
+    const user = await createWebUser();
+    const pairing = await beginPairing();
+    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
+    const credentials = await redeemCredentials(Redacted.value(pairing.deviceCode));
+    const authorization = "Bearer " + Redacted.value(credentials.accessToken);
+
+    async function connect() {
+      const socket = new WebSocket(server.origin + "/api/executor/connect", {
+        headers: { authorization },
+      });
+      onTestFinished(() => socket.close());
+      const closed = new Promise<number>((resolve) => {
+        socket.onclose = (event) => resolve(event.code);
+      });
+      await new Promise<void>((resolve, reject) => {
+        socket.onopen = () => resolve();
+        socket.onerror = () => reject(new Error("设备连接失败"));
+      });
+      return { socket, closed };
+    }
+
+    const first = await connect();
+    const second = await connect();
+    expect(await first.closed).toBe(4001);
+    const third = await connect();
+    expect(await second.closed).toBe(4001);
+    expect(third.socket.readyState).toBe(WebSocket.OPEN);
+  });
 });

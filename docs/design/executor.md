@@ -81,7 +81,7 @@ CLI 通过平台适配层判断本地服务是否存在，Linux 依据 systemd �
 ## 连接与在线状态
 
 - daemon 通过 `GET /api/executor/connect` 主动发起 WSS 连接，通过 `Authorization: Bearer <accessToken>` 提交凭据。服务端验证成功后返回 `101 Switching Protocols` 并登记在线，凭据被拒绝时返回 `401`。凭据有效但未请求升级的普通 HTTP 请求返回 `400`。 [WebSocket 握手鉴权](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2.2)
-- 服务端定期发送 `Ping`，daemon 响应 `Pong`。一台设备只有一个当前连接，新连接会接替并关闭旧连接。只有当前连接关闭或超时才会将设备标为离线。Web 从服务端获取设备在线状态。 [WebSocket Ping/Pong](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.2)
+- 服务端定期发送 `Ping`，daemon 响应 `Pong`。首版由单个 Server 进程在内存中维护每台设备的当前连接。新连接握手成功后接替旧连接，服务端用关闭码 `4001` 通知旧连接。收到该关闭码的 daemon 停止自动重连，避免多个进程反复抢占。只有当前连接关闭或超时才会将设备标为离线。Web 从服务端获取设备在线状态。 [WebSocket Ping/Pong](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.2)
 - 临时断网时，daemon 按退避策略重连并复用凭据。用户删除设备后，服务端关闭该设备的当前连接，并拒绝使用旧凭据的后续握手。daemon 收到明确的凭据拒绝时停止重连，提示用户重新接入。
 
 WSS 消息契约由共享契约包维护。心跳和退避参数待定。 [共享契约](../architecture.md#依赖关系)
