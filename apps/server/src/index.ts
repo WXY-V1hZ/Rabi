@@ -10,13 +10,19 @@ import { DeviceHandlers } from "./handlers/device.ts";
 import { ExecutorAuthHandlers } from "./handlers/executorAuth.ts";
 import { ExecutorConnection } from "./handlers/executorConnection.ts";
 import { WebAuthHandlers } from "./handlers/webAuth.ts";
+import { withHeartbeat } from "./http/heartbeat.ts";
 
 const ApiRoutes = HttpApiBuilder.layer(RabiApi).pipe(
   Layer.provide([DeviceHandlers, ExecutorAuthHandlers, WebAuthHandlers]),
 );
 
 const NodeHttpServerLayer = Layer.unwrap(
-  Effect.map(ServerConfig, ({ port }) => NodeHttpServer.layer(createServer, { port })),
+  Effect.map(ServerConfig, ({ port, heartbeatIntervalMs }) =>
+    NodeHttpServer.layer(createServer, {
+      port,
+      websocket: { WebSocket: withHeartbeat(heartbeatIntervalMs) },
+    }),
+  ),
 );
 
 export const HttpServerLive = HttpRouter.serve(Layer.mergeAll(ApiRoutes, ExecutorConnection)).pipe(

@@ -1,6 +1,8 @@
 import { CheckResponse, PairResponse, TokenResponse } from "@rabi/contracts";
 import { Redacted, Schema } from "effect";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { WebSocket } from "ws";
 import { get } from "node:http";
 import { beforeAll, describe, expect, it } from "vitest";
 import { openTestServer } from "../helpers/server.ts";
@@ -443,35 +445,58 @@ describe("设备配对与设备凭据", () => {
     expect(await handshake("Bearer " + token)).toBe(401);
   });
 
-  it("同一设备重新连接后，旧连接收到替换通知，新连接仍能被下一次连接接替", async ({
-    onTestFinished,
-  }) => {
+  async function pairedAuthorization() {
     const user = await createWebUser();
     const pairing = await beginPairing();
     expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
     const credentials = await redeemCredentials(Redacted.value(pairing.deviceCode));
-    const authorization = "Bearer " + Redacted.value(credentials.accessToken);
+    return "Bearer " + Redacted.value(credentials.accessToken);
+  }
 
-    async function connect() {
-      const socket = new WebSocket(server.origin + "/api/executor/connect", {
-        headers: { authorization },
-      });
-      onTestFinished(() => socket.close());
-      const closed = new Promise<number>((resolve) => {
-        socket.onclose = (event) => resolve(event.code);
-      });
-      await new Promise<void>((resolve, reject) => {
-        socket.onopen = () => resolve();
-        socket.onerror = () => reject(new Error("设备连接失败"));
-      });
-      return { socket, closed };
-    }
+  function connect(authorization: string, autoPong = true) {
+    return new WebSocket(server.origin + "/api/executor/connect", {
+      headers: { authorization },
+      autoPong,
+    });
+  }
 
-    const first = await connect();
-    const second = await connect();
-    expect(await first.closed).toBe(4001);
-    const third = await connect();
-    expect(await second.closed).toBe(4001);
-    expect(third.socket.readyState).toBe(WebSocket.OPEN);
+  it("同一设备重新连接后，旧连接收到替换通知，新连接仍能被下一次连接接替", async ({
+    onTestFinished,
+  }) => {
+    const authorization = await pairedAuthorization();
+    const first = connect(authorization);
+    onTestFinished(() => first.terminate());
+    await once(first, "open");
+    const firstClosed = once(first, "close");
+    const second = connect(authorization);
+    onTestFinished(() => second.terminate());
+    await once(second, "open");
+    expect((await firstClosed)[0]).toBe(4001);
+    const secondClosed = once(second, "close");
+    const third = connect(authorization);
+    onTestFinished(() => third.terminate());
+    await once(third, "open");
+    expect((await secondClosed)[0]).toBe(4001);
+    expect(third.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it("设备正常回复心跳时保持在线，过期的 Pong 无法延续连接", async ({ onTestFinished }) => {
+    const socket = connect(await pairedAuthorization(), false);
+    onTestFinished(() => socket.terminate());
+    const closed = once(socket, "close");
+    const [first] = await once(socket, "ping");
+    socket.pong(first);
+    const [second] = await once(socket, "ping");
+    expect(second).not.toEqual(first);
+    socket.pong(first);
+    expect((await closed)[0]).toBe(1006);
+  });
+
+  it("设备未回复心跳时服务端主动断开连接", async ({ onTestFinished }) => {
+    const socket = connect(await pairedAuthorization(), false);
+    onTestFinished(() => socket.terminate());
+    const closed = once(socket, "close");
+    await once(socket, "ping");
+    expect((await closed)[0]).toBe(1006);
   });
 });

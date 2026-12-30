@@ -25,6 +25,7 @@ export class ServerConfig extends Context.Service<ServerConfig>()("rabi/server/C
 
     return {
       port: 3001,
+      heartbeatIntervalMs: 15_000,
       databaseUrl,
       webAuth: { origin: webOrigin, github, secureCookies },
     };

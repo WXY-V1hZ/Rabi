@@ -48,6 +48,7 @@ const config = Layer.effect(
     Effect.map((defaults) => ({
       ...defaults,
       port: Number(new URL(serverArg).port),
+      heartbeatIntervalMs: 250,
       databaseUrl,
       webAuth: { ...defaults.webAuth, origin },
     })),

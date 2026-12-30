@@ -264,10 +264,16 @@ importers:
       oauth4webapi:
         specifier: ^3.8.9
         version: 3.8.9
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       drizzle-kit:
         specifier: ^1.0.0-rc.6
         version: 1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@effect/sql-pg@4.2.0(effect@4.2.0))(effect@4.2.0)(zod@4.6.7))

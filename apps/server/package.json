@@ -18,10 +18,12 @@
     "@rabi/contracts": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.6",
     "effect": "catalog:",
-    "oauth4webapi": "^3.8.9"
+    "oauth4webapi": "^3.8.9",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/ws": "8.18.2",
     "drizzle-kit": "^1.0.0-rc.6",
     "playwright": "^1.66.1",
     "vitest": "^5.1.2"
