@@ -14,7 +14,7 @@ it("旧连接迟到的清理不影响当前连接，其他设备独立上下线"
         const first = yield* Scope.make();
         const second = yield* Scope.make();
         const closed: string[] = [];
-        const close = (name: string) =>
+        const close = (name: string) => () =>
           Effect.sync(() => {
             closed.push(name);
           });

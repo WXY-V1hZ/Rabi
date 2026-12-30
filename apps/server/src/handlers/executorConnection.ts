@@ -1,4 +1,8 @@
-import { connectionReplacedCode, executorConnectionPath } from "@rabi/contracts";
+import {
+  connectionReplacedCode,
+  credentialRevokedCode,
+  executorConnectionPath,
+} from "@rabi/contracts";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
@@ -20,10 +24,22 @@ export const ExecutorConnection = Layer.unwrap(
         const socket = yield* request.upgrade;
         const reader = yield* socket.reader;
         const writer = yield* socket.writer;
-        const close = writer
-          .write(new Socket.CloseEvent(connectionReplacedCode, "Connection replaced"))
-          .pipe(Effect.ignore);
-        yield* connections.register(deviceId, close);
+        yield* connections.register(deviceId, (reason) =>
+          writer
+            .write(
+              new Socket.CloseEvent(
+                reason === "replaced" ? connectionReplacedCode : credentialRevokedCode,
+                reason,
+              ),
+            )
+            .pipe(Effect.ignore),
+        );
+        // 握手期间设备可能已被删除，登记后再校验以覆盖这段时间。
+        const valid = yield* deviceAuth.authenticate(credential).pipe(Effect.isSuccess);
+        if (!valid) {
+          yield* connections.revoke(deviceId);
+          return HttpServerResponse.empty();
+        }
         return yield* Effect.forever(reader.pull);
       }).pipe(
         Effect.scoped,

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { AccountChanged, PairingUnavailable } from "../shared/errors.ts";
 import { WebSessionAuth } from "../shared/midwares.ts";
-import { DeviceName, UserCode, UserId } from "../shared/schemas.ts";
+import { DeviceId, DeviceName, UserCode, UserId } from "../shared/schemas.ts";
 
 const pairingErrors = [HttpApiError.BadRequestNoContent, PairingUnavailable] as const;
 
@@ -18,7 +18,22 @@ const approve = HttpApiEndpoint.post("approve", "/approve", {
   error: [...pairingErrors, AccountChanged],
 });
 
+const list = HttpApiEndpoint.get("list", "/list", {
+  success: Schema.Struct({
+    userId: UserId,
+    devices: Schema.Array(
+      Schema.Struct({ deviceId: DeviceId, name: Schema.String, online: Schema.Boolean }),
+    ),
+  }),
+});
+
+const remove = HttpApiEndpoint.post("remove", "/remove", {
+  payload: Schema.Struct({ deviceId: DeviceId, expectedUserId: UserId }),
+  success: HttpApiSchema.NoContent,
+  error: [HttpApiError.BadRequestNoContent, AccountChanged],
+});
+
 export const Device = HttpApiGroup.make("device")
-  .add(preview, approve)
+  .add(preview, approve, list, remove)
   .middleware(WebSessionAuth)
   .prefix("/device");

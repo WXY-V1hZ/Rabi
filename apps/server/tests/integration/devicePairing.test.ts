@@ -499,4 +499,42 @@ describe("设备配对与设备凭据", () => {
     await once(socket, "ping");
     expect((await closed)[0]).toBe(1006);
   });
+
+  it("设备列表按账号隔离，同名编号在删除后重排，其他账号无法撤销凭据", async () => {
+    const owner = await createWebUser();
+    const other = await createWebUser();
+    async function add() {
+      const pair = await beginPairing();
+      expect((await approve(pair.userCode, "studio", owner)).status).toBe(204);
+      return redeemCredentials(Redacted.value(pair.deviceCode));
+    }
+    const first = await add();
+    const second = await add();
+    const list = (cookie: string) =>
+      server.request(userDevicePath + "/list", { headers: { cookie } }).then((r) => r.json());
+    expect((await server.request(userDevicePath + "/list")).status).toBe(401);
+    expect(await list(owner.cookie)).toEqual({
+      userId: owner.userId,
+      devices: [
+        { deviceId: first.deviceId, name: "studio", online: false },
+        { deviceId: second.deviceId, name: "studio(1)", online: false },
+      ],
+    });
+    expect(await list(other.cookie)).toEqual({ userId: other.userId, devices: [] });
+    const remove = (cookie: string, expectedUserId: string) =>
+      postJson(
+        userDevicePath + "/remove",
+        { deviceId: first.deviceId, expectedUserId },
+        { cookie },
+      );
+    expect((await remove(other.cookie, owner.userId)).status).toBe(409);
+    expect((await remove(other.cookie, other.userId)).status).toBe(204);
+    expect((await check(Redacted.value(first.accessToken))).status).toBe(200);
+    expect((await remove(owner.cookie, owner.userId)).status).toBe(204);
+    expect((await check(Redacted.value(first.accessToken))).status).toBe(401);
+    expect(await list(owner.cookie)).toEqual({
+      userId: owner.userId,
+      devices: [{ deviceId: second.deviceId, name: "studio", online: false }],
+    });
+  });
 });
