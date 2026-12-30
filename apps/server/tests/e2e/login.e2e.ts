@@ -20,7 +20,10 @@ async function setup({ onTestFinished }: TestContext) {
     callback.searchParams.set("state", params.get("state")!);
     callback.searchParams.set("iss", "https://github.com/login/oauth");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.end('<a href="' + callback.href + '">授权</a>');
+    const denied = new URL(callback);
+    denied.searchParams.delete("code");
+    denied.searchParams.set("error", "access_denied");
+    res.end(`<a href="${callback.href}">授权</a><a href="${denied.href}">拒绝</a>`);
   });
   github.listen(0, "127.0.0.1");
   await once(github, "listening");
@@ -61,6 +64,24 @@ it("登录绑定 Cookie 丢失后拒绝回调，重新登录可以建立会话",
   expect((await account()).status()).toBe(200);
 });
 
+it("拒绝授权后保持未登录，重试恢复配对地址，退出后再次访问需登录", async (context) => {
+  const { page, publicOrigin } = await setup(context);
+  const target = publicOrigin + "/device/auth?userCode=ABCD1234";
+  await page.goto(target);
+  await page.getByText("使用 GitHub 登录").click();
+  await page.getByText("拒绝").click();
+  await page.getByText("已取消 GitHub 授权。").waitFor();
+  expect((await page.request.get(publicOrigin + "/api/user/auth/account")).status()).toBe(401);
+  await page.getByText("使用 GitHub 登录").click();
+  await page.getByText("授权").click();
+  await page.getByText("当前账号：rabi").waitFor();
+  expect(page.url()).toBe(target);
+  expect((await page.request.post(publicOrigin + "/api/user/auth/logout")).status()).toBe(204);
+  await page.reload();
+  await page.getByText("使用 GitHub 登录").waitFor();
+  expect(new URL(page.url()).pathname).toBe("/login");
+});
+
 it.for(["loaded", "not-found"] as const)(
   "本地服务状态为 %s 时，跨站登录批准配对后可复用设备凭据",
   async (service, context) => {
@@ -87,6 +108,9 @@ it.for(["loaded", "not-found"] as const)(
     }
     const credential = await stat(join(home, ".rabi", "credential.json"));
     expect(credential.mode & 0o777).toBe(0o600);
+    await page.goto(link);
+    await page.getByText("配对码不可用，请重新输入。").waitFor();
+    expect(await page.getByRole("button", { name: "添加设备" }).count()).toBe(0);
     const second = login();
     await expect
       .poll(() => second.output().includes("该设备已被绑定"), { timeout: 5000 })

@@ -155,6 +155,24 @@ describe("Web 登录", () => {
     expect(cookieHeader(success, "rabi-login-")).toMatch(/Max-Age=0/i);
   });
 
+  it.each(["缺失", "重复"])("state %s 时拒绝回调，保留原登录尝试供正确回调使用", async (kind) => {
+    const attempt = await begin("/device/auth");
+    const params = authorizationCode(attempt, "111:octocat");
+    if (kind === "重复") {
+      params.append("state", attempt.state);
+      params.append("state", attempt.state);
+    }
+    const rejected = await auth("/github/callback?" + params, {
+      headers: { cookie: attempt.cookie },
+    });
+    expect(rejected.status).toBe(302);
+    expect(rejected.headers.get("location")).toBe("/login?loginError=invalid_attempt");
+    expect(rejected.headers.getSetCookie()).toEqual([]);
+    const success = await callback(attempt, authorizationCode(attempt, "111:octocat"));
+    expect(success.headers.get("location")).toBe("/device/auth");
+    expect(cookieHeader(success, "rabi-session=")).toBeDefined();
+  });
+
   it("其他提供方的回调不会消费登录尝试或恢复其中的回跳地址", async () => {
     const attempt = await begin("/device/auth?userCode=ABCD1234");
     const result = await server.db.query(
@@ -181,6 +199,14 @@ describe("Web 登录", () => {
 
   it.each([
     ["error=access_denied", "cancelled"],
+    ["", "invalid_attempt"],
+    ["code=", "invalid_attempt"],
+    ["code=one&error=access_denied", "invalid_attempt"],
+    ["error=access_denied&error=access_denied", "invalid_attempt"],
+    [
+      "code=one&iss=https://github.com/login/oauth&iss=https://github.com/login/oauth",
+      "invalid_attempt",
+    ],
     ["code=one&code=two", "invalid_attempt"],
     ["code=one&iss=https://github.com", "invalid_attempt"],
     ["code=unavailable", "unavailable"],
