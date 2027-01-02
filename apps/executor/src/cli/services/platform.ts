@@ -24,13 +24,13 @@ async function writeConfig(path: string, contents: string) {
 }
 
 const quote = (value: string) => JSON.stringify(value.replaceAll("%", "%%"));
-export function systemdUnit(node: string, cli: string, origin: string) {
+export function systemdUnit(node: string, cli: string, serverUrl: string) {
   return `[Unit]
 Description=Rabi Executor
 
 [Service]
 Type=simple
-Environment=${quote("RABI_SERVER_URL=" + origin)}
+Environment=${quote("RABI_SERVER_URL=" + serverUrl)}
 ExecStart=${quote(":" + node)} ${quote(cli)} daemon
 
 [Install]
@@ -42,12 +42,12 @@ function xml(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-export function launchAgent(node: string, cli: string, origin: string) {
+export function launchAgent(node: string, cli: string, serverUrl: string) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(cli)}</string><string>daemon</string></array>
-<key>EnvironmentVariables</key><dict><key>RABI_SERVER_URL</key><string>${xml(origin)}</string></dict>
+<key>EnvironmentVariables</key><dict><key>RABI_SERVER_URL</key><string>${xml(serverUrl)}</string></dict>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 `;
@@ -86,7 +86,7 @@ Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Princi
 Start-ScheduledTask -TaskName $name
 `;
 
-export async function configureService(origin: string, install: boolean) {
+export async function configureService(serverUrl: string, install: boolean) {
   if (process.platform === "linux") {
     const path = join(
       process.env.XDG_CONFIG_HOME || join(homedir(), ".config"),
@@ -95,7 +95,7 @@ export async function configureService(origin: string, install: boolean) {
       unit,
     );
     if (install) {
-      await writeConfig(path, systemdUnit(process.execPath, entry(), origin));
+      await writeConfig(path, systemdUnit(process.execPath, entry(), serverUrl));
       await run("systemctl", ["--user", "daemon-reload"]);
       await run("systemctl", ["--user", "enable", unit]);
       await run("systemctl", ["--user", "restart", unit]);
@@ -110,14 +110,14 @@ export async function configureService(origin: string, install: boolean) {
     if ((await desktopService("status")) !== undefined)
       await run("launchctl", ["bootout", macService()]);
     if (install) {
-      await writeConfig(macFile(), launchAgent(process.execPath, entry(), origin));
+      await writeConfig(macFile(), launchAgent(process.execPath, entry(), serverUrl));
       await run("launchctl", ["bootstrap", macDomain(), macFile()]);
     } else await rm(macFile(), { force: true });
     return;
   }
   if (process.platform !== "win32") throw new Error("不支持此操作系统");
   if (install) {
-    await writeConfig(winEnv(), "RABI_SERVER_URL=" + origin + "\n");
+    await writeConfig(winEnv(), "RABI_SERVER_URL=" + serverUrl + "\n");
     await powershell(registerTask, {
       RABI_NODE: process.execPath,
       RABI_CLI: entry(),

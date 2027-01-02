@@ -51,16 +51,8 @@ const installation = (action: "install" | "uninstall") =>
     Effect.gen(function* () {
       const { serverUrl } = yield* ExecutorConfig;
       const install = action === "install";
-      if (
-        install &&
-        (!["http:", "https:"].includes(serverUrl.protocol) ||
-          serverUrl.username ||
-          serverUrl.password)
-      ) {
-        return yield* toCliError("请设置有效的 HTTP 或 HTTPS 服务地址")();
-      }
       yield* Effect.tryPromise({
-        try: () => configureService(serverUrl.origin, install),
+        try: () => configureService(serverUrl.href, install),
         catch: toCliError(
           install
             ? "安装用户服务失败，请检查当前用户的服务管理权限"

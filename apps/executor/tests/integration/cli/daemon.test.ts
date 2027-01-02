@@ -228,11 +228,11 @@ describe.runIf(process.platform === "linux")("systemd 用户服务", () => {
   it("安装用户服务时启用登录自启并启动，配置中不写设备凭据", async () => {
     const result = await runCli("install", {
       initialCredential: credential,
-      serverUrl: "https://rabi.example.test",
+      serverUrl: "https://rabi.example.test/gateway",
     });
     expect(result.code).toBe(0);
     expect(result.service).toContain("WantedBy=default.target");
-    expect(result.service).toContain("RABI_SERVER_URL=https://rabi.example.test");
+    expect(result.service).toContain("RABI_SERVER_URL=https://rabi.example.test/gateway");
     expect(result.service).toContain(cli);
     expect(result.service).not.toContain(accessToken);
     expect(result.calls).toEqual([
@@ -263,7 +263,7 @@ it.each([true, false])("前台 daemon 握手、心跳和退出，允许连接 %s
   const server = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
-    path: "/api/executor/connect",
+    path: "/gateway/api/executor/connect",
     verifyClient: ({ req }, done) =>
       done(accepted && req.headers.authorization === "Bearer " + accessToken, 401),
   });
@@ -281,7 +281,7 @@ it.each([true, false])("前台 daemon 握手、心跳和退出，允许连接 %s
     });
     const result = await runCli("daemon", {
       initialCredential: credential,
-      serverUrl: `http://127.0.0.1:${address.port}`,
+      serverUrl: `http://127.0.0.1:${address.port}/gateway/`,
       systemctl: false,
     });
     const output = result.stdout + result.stderr;
@@ -342,8 +342,21 @@ it("服务暂时不可用时重试，凭据被拒绝后不再重试", async () =
     });
     expect(result.code).toBe(1);
     expect(attempts).toBe(2);
+    expect((result.stdout + result.stderr).match(/秒后重试/g)).toHaveLength(1);
     expect(result.stdout + result.stderr).toContain("rabi login");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+it.each([
+  "ftp://example.test",
+  "https://user:private-value@example.test",
+  "https://example.test/?x=private-value",
+  "https://example.test/#private-value",
+])("拒绝无效的服务地址且不展示凭据 %#", async (serverUrl) => {
+  const result = await runCli("daemon", { serverUrl, initialCredential: credential });
+  expect(result.code).toBe(1);
+  expect(result.stdout + result.stderr).toContain("RABI_SERVER_URL");
+  expect(result.stdout + result.stderr).not.toContain("private-value");
 });

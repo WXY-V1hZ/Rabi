@@ -23,7 +23,7 @@ import {
   CredentialStore,
   CredentialStoreError,
 } from "../../../src/cli/services/CredentialStore.ts";
-import { ExecutorConfig } from "../../../src/config.ts";
+import { ExecutorConfig, serverAddresses } from "../../../src/config.ts";
 
 const deviceId = "b2714cfe-b3b0-4b7d-984e-86ec4b7b68e6";
 const currentToken = "a".repeat(64);
@@ -44,8 +44,7 @@ const setup = Effect.gen(function* () {
   const makeStore = CredentialStore.make.pipe(
     Effect.provideService(ExecutorConfig, {
       hostname: "test-device",
-      authRelativeUrl: "device/auth",
-      serverUrl: new URL("https://rabi.example.test"),
+      ...serverAddresses(new URL("https://rabi.example.test")),
       credentialFilePath: credentialPath,
     }),
   );

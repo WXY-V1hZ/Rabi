@@ -1,17 +1,15 @@
+import { ConnectionFailed, reconnectPolicy } from "./reconnect.ts";
 import { serveDevice } from "./rpc.ts";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 import {
   connectionReplacedCode,
   credentialRevokedCode,
-  executorConnectionPath,
   InvalidDeviceCredential,
 } from "@rabi/contracts";
-import { Console, Data, Effect, Option, Redacted } from "effect";
+import { Console, Effect, Option, Redacted } from "effect";
 import { toCliError } from "../cli/errors.ts";
 import { CredentialStore } from "../cli/services/CredentialStore.ts";
 import { ExecutorConfig } from "../config.ts";
-
-class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{ connected: boolean }> {}
 
 function connect(url: URL, token: Redacted.Redacted<string>) {
   return Effect.callback<void, ConnectionFailed | InvalidDeviceCredential>((resume) => {
@@ -65,31 +63,11 @@ function connect(url: URL, token: Redacted.Redacted<string>) {
 
 export const runDaemon = Effect.fn("executor.daemon")(
   function* () {
-    const { serverUrl } = yield* ExecutorConfig;
+    const { connectionUrl } = yield* ExecutorConfig;
     const store = yield* CredentialStore;
     const credential = yield* store.load;
     if (Option.isNone(credential)) return yield* toCliError("未找到设备凭据，请运行 rabi login")();
-    if (
-      !["http:", "https:"].includes(serverUrl.protocol) ||
-      serverUrl.username ||
-      serverUrl.password
-    ) {
-      return yield* toCliError("请将 RABI_SERVER_URL 设为不含凭据的 HTTP 或 HTTPS 地址")();
-    }
-    const url = new URL(executorConnectionPath, serverUrl);
-    url.protocol = serverUrl.protocol === "https:" ? "wss:" : "ws:";
-    let delay = 1000;
-    while (true) {
-      const failure = yield* connect(url, credential.value.accessToken).pipe(
-        Effect.as(Option.none<ConnectionFailed>()),
-        Effect.catchTag("ConnectionFailed", (error) => Effect.succeedSome(error)),
-      );
-      if (Option.isNone(failure)) break;
-      if (failure.value.connected) delay = 1000;
-      yield* Console.warn(`连接中断，${delay / 1000} 秒后重试`);
-      yield* Effect.sleep(delay);
-      delay = Math.min(delay * 2, 30000);
-    }
+    yield* connect(connectionUrl, credential.value.accessToken).pipe(Effect.retry(reconnectPolicy));
     yield* Console.log("连接已由新的 daemon 接替");
   },
   Effect.catchTags({
