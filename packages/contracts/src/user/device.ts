@@ -1,3 +1,4 @@
+import { Directory, DirectoryError, DirectoryPath } from "../shared/directory.ts";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { AccountChanged, PairingUnavailable } from "../shared/errors.ts";
@@ -27,6 +28,16 @@ const list = HttpApiEndpoint.get("list", "/list", {
   }),
 });
 
+const browse = HttpApiEndpoint.post("browse", "/browse", {
+  payload: Schema.Struct({
+    deviceId: DeviceId,
+    expectedUserId: UserId,
+    path: Schema.NullOr(DirectoryPath),
+  }),
+  success: Directory,
+  error: [HttpApiError.BadRequestNoContent, AccountChanged, DirectoryError],
+});
+
 const remove = HttpApiEndpoint.post("remove", "/remove", {
   payload: Schema.Struct({ deviceId: DeviceId, expectedUserId: UserId }),
   success: HttpApiSchema.NoContent,
@@ -34,6 +45,6 @@ const remove = HttpApiEndpoint.post("remove", "/remove", {
 });
 
 export const Device = HttpApiGroup.make("device")
-  .add(preview, approve, list, remove)
+  .add(preview, approve, list, browse, remove)
   .middleware(WebSessionAuth)
   .prefix("/device");

@@ -20,7 +20,7 @@ const NodeHttpServerLayer = Layer.unwrap(
   Effect.map(ServerConfig, ({ port, heartbeatIntervalMs }) =>
     NodeHttpServer.layer(createServer, {
       port,
-      websocket: { WebSocket: withHeartbeat(heartbeatIntervalMs) },
+      websocket: { maxPayload: 4 * 1024 * 1024, WebSocket: withHeartbeat(heartbeatIntervalMs) },
     }),
   ),
 );

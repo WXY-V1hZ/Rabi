@@ -1,3 +1,4 @@
+import { directoryHandler } from "./directory.ts";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 import {
   connectionReplacedCode,
@@ -19,6 +20,7 @@ function connect(url: URL, token: Redacted.Redacted<string>) {
     const socket = new WebSocket(url, {
       headers: { authorization: `Bearer ${Redacted.value(token)}` },
       handshakeTimeout: 10_000,
+      maxPayload: 256 * 1024,
     });
     let heartbeat: NodeJS.Timeout | undefined;
     socket.once("open", () => {
@@ -27,6 +29,12 @@ function connect(url: URL, token: Redacted.Redacted<string>) {
       console.log("设备已连接");
     });
     socket.on("ping", () => heartbeat?.refresh());
+    const browse = directoryHandler((message) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(message);
+    });
+    socket.on("message", (data, binary) => {
+      if (!binary && Buffer.isBuffer(data)) void browse(data.toString("utf8"));
+    });
     socket.once("unexpected-response", (_, response) => {
       resume(
         Effect.fail(

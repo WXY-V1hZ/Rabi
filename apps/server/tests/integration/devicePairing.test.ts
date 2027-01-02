@@ -460,6 +460,47 @@ describe("设备配对与设备凭据", () => {
     });
   }
 
+  it("目录请求核对会话和归属，仅转发到当前设备，断开后结束等待", async ({ onTestFinished }) => {
+    const owner = await createWebUser();
+    const other = await createWebUser();
+    const pair = await beginPairing();
+    await approve(pair.userCode, "studio", owner);
+    const { deviceId, accessToken } = await redeemCredentials(Redacted.value(pair.deviceCode));
+    const browse = (user = owner, path: string | null = null) =>
+      postJson(
+        userDevicePath + "/browse",
+        { deviceId, expectedUserId: user.userId, path },
+        { cookie: user.cookie },
+      );
+    expect((await browse({ ...owner, cookie: "" })).status).toBe(401);
+    expect((await browse({ ...owner, cookie: other.cookie })).status).toBe(409);
+    expect(await (await browse()).json()).toMatchObject({ reason: "offline" });
+    const socket = connect("Bearer " + Redacted.value(accessToken));
+    onTestFinished(() => socket.terminate());
+    await once(socket, "open");
+    await expect
+      .poll(async () =>
+        (
+          await server.request(userDevicePath + "/list", { headers: { cookie: owner.cookie } })
+        ).json(),
+      )
+      .toMatchObject({ devices: [{ deviceId, online: true }] });
+    const next = once(socket, "message");
+    expect(await (await browse(other)).json()).toMatchObject({ reason: "offline" });
+    const pending = browse(owner, "/test");
+    const request = JSON.parse(String((await next)[0]));
+    expect(request).toMatchObject({ type: "browse", path: "/test" });
+    socket.send(
+      JSON.stringify({ type: "browseResult", requestId: request.requestId, result: "denied" }),
+    );
+    expect(await (await pending).json()).toMatchObject({ reason: "denied" });
+    const last = once(socket, "message");
+    const interrupted = browse();
+    await last;
+    socket.terminate();
+    expect(await (await interrupted).json()).toMatchObject({ reason: "offline" });
+  });
+
   it("同一设备重新连接后，旧连接收到替换通知，新连接仍能被下一次连接接替", async ({
     onTestFinished,
   }) => {

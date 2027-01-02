@@ -30,3 +30,20 @@ export function devicesOptions(userId: string) {
     retry: false,
   });
 }
+
+export type BrowsePayload = Parameters<typeof ApiClient.Service.device.browse>[0]["payload"];
+
+export function directoryOptions(payload: BrowsePayload) {
+  return queryOptions({
+    queryKey: ["device", payload.expectedUserId, "directory", payload.deviceId, payload.path],
+    queryFn: ({ signal }) =>
+      runtime.runPromise(
+        ApiClient.use((api) => api.device.browse({ payload })),
+        { signal },
+      ),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    networkMode: "always",
+  });
+}

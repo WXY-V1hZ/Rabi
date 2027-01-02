@@ -1,4 +1,10 @@
-import { AccountChanged, CurrentUserId, PairingUnavailable, RabiApi } from "@rabi/contracts";
+import {
+  DirectoryError,
+  AccountChanged,
+  CurrentUserId,
+  PairingUnavailable,
+  RabiApi,
+} from "@rabi/contracts";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -35,6 +41,17 @@ export const DeviceHandlers = HttpApiBuilder.group(RabiApi, "device", (handlers)
           });
         }
         return { userId, devices: items };
+      }),
+      browse: Effect.fnUntraced(function* ({ payload: { deviceId, expectedUserId, path } }) {
+        const userId = yield* CurrentUserId;
+        if (userId !== expectedUserId) return yield* new AccountChanged({});
+        const [owned] = yield* db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(and(eq(devices.id, deviceId), eq(devices.userId, userId)))
+          .pipe(Effect.orDie);
+        if (!owned) return yield* new DirectoryError({ reason: "offline" });
+        return yield* connections.browse(deviceId, path);
       }),
       remove: Effect.fnUntraced(function* ({ payload: { deviceId, expectedUserId } }) {
         const userId = yield* CurrentUserId;

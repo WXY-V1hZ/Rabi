@@ -1,5 +1,6 @@
 import {
   connectionReplacedCode,
+  DirectoryError,
   credentialRevokedCode,
   executorConnectionPath,
 } from "@rabi/contracts";
@@ -24,15 +25,21 @@ export const ExecutorConnection = Layer.unwrap(
         const socket = yield* request.upgrade;
         const reader = yield* socket.reader;
         const writer = yield* socket.writer;
-        yield* connections.register(deviceId, (reason) =>
-          writer
-            .write(
-              new Socket.CloseEvent(
-                reason === "replaced" ? connectionReplacedCode : credentialRevokedCode,
-                reason,
-              ),
-            )
-            .pipe(Effect.ignore),
+        const receive = yield* connections.register(
+          deviceId,
+          (reason) =>
+            writer
+              .write(
+                new Socket.CloseEvent(
+                  reason === "replaced" ? connectionReplacedCode : credentialRevokedCode,
+                  reason,
+                ),
+              )
+              .pipe(Effect.ignore),
+          (request) =>
+            writer
+              .write(JSON.stringify(request))
+              .pipe(Effect.mapError(() => new DirectoryError({ reason: "offline" }))),
         );
         // 握手期间设备可能已被删除，登记后再校验以覆盖这段时间。
         const valid = yield* deviceAuth.authenticate(credential).pipe(Effect.isSuccess);
@@ -40,7 +47,11 @@ export const ExecutorConnection = Layer.unwrap(
           yield* connections.revoke(deviceId);
           return HttpServerResponse.empty();
         }
-        return yield* Effect.forever(reader.pull);
+        return yield* Effect.forever(
+          reader.pull.pipe(
+            Effect.flatMap((batch) => Effect.forEach(batch, receive, { discard: true })),
+          ),
+        );
       }).pipe(
         Effect.scoped,
         Effect.catchTags({

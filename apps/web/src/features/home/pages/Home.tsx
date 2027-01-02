@@ -6,9 +6,7 @@ function Home() {
   return (
     <main>
       <h1>Rabi</h1>
-      <Link to="/devices" className="text-blue-700 underline">
-        管理设备
-      </Link>
+      <Link to="/devices">管理设备</Link>
     </main>
   );
 }
