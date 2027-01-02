@@ -1,6 +1,6 @@
 # Rabi Executor 设计
 
-Executor 运行在用户设备上。CLI 负责设备接入和本地服务管理，daemon 负责维持云端连接，并在授权工作区内执行任务。Executor 面向 macOS、Linux 和 Windows，Server 部署在 Linux 上。先在 Linux 验证完整流程，再分别适配和验证 macOS 与 Windows。 [产品需求](../../PRD.md) · [领域术语](../../GLOSSARY.md)
+Executor 运行在用户设备上。CLI 负责设备接入和本地服务管理，daemon 负责维持云端连接，并在授权范围内执行任务。Executor 面向 macOS、Linux 和 Windows，Server 部署在 Linux 上。先在 Linux 验证完整流程，再分别适配和验证 macOS 与 Windows。 [产品需求](../../PRD.md) · [领域术语](../../GLOSSARY.md)
 
 ## 目录与职责
 
@@ -104,4 +104,4 @@ Web 的 `/devices` 页面受会话保护，前台每三秒通过 `GET /api/user/
 
 ## 后续执行能力
 
-设备接入后，daemon 在已授权的工作区内执行请求，并按请求标识记录和回传执行状态、退出结果及允许上传的输出。重连时补报或核实结果。同一请求至多启动一次。结果无法核实时，任务进入待确认状态，服务端暂停依赖该结果的后续步骤。 [首版验收](../../PRD.md#首版验收) · [后端与 Harness 的职责](../adr/0002-backend-owns-task-resumption.md)
+设备接入后，daemon 在已授权的路径内执行请求，并按请求标识记录和回传执行状态、退出结果及允许上传的输出。重连时补报或核实结果。同一请求至多启动一次。结果无法核实时，任务进入待确认状态，服务端暂停依赖该结果的后续步骤。 [首版验收](../../PRD.md#首版验收) · [后端与 Harness 的职责](../adr/0002-backend-owns-task-resumption.md)

@@ -1,6 +1,6 @@
 # Rabi 架构与仓库布局
 
-Rabi 的首版设计在云端保存任务状态并推进 Agent Loop，在用户授权的设备和工作区内执行操作。Web 负责呈现任务交互和设备管理。 [产品需求](../PRD.md) · [领域术语](../GLOSSARY.md)
+Rabi 的首版设计在云端保存任务状态并推进 Agent Loop，在用户授权的设备的指定路径下执行操作。Web 负责呈现任务交互和设备管理。 [产品需求](../PRD.md) · [领域术语](../GLOSSARY.md)
 
 ## 首版仓库布局
 
@@ -35,7 +35,7 @@ docs/
 
 - `apps/server` 使用 Node.js、Effect、Drizzle 和 PostgreSQL。`db` 维护数据库连接与表定义，规划中的 `harness` 负责推进 Agent Loop。
 - `apps/web` 使用 React 和 Vite。首版规划包含聊天、任务进度和设备管理界面。
-- `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权工作区内的命令执行及结果回传。 [Executor 设计](design/executor.md)
+- `apps/executor` 使用 Node.js 和 Effect，负责设备接入、云端连接、授权路径内的命令执行及结果回传。 [Executor 设计](design/executor.md)
 - `packages/contracts` 维护 Web、Executor 与服务端的通信契约。`vendor/effect` 保存与仓库依赖版本同步的上游源码快照，供本地查阅。 [依赖版本配置](../pnpm-workspace.yaml) · [Effect 选型依据](research/effect-practices.md)
 
 ## Server 的 Effect Service
@@ -74,7 +74,7 @@ Web 会话存于 PostgreSQL，浏览器通过 Cookie 携带随机会话令牌。
 
 ## 云端后端与 Agent Harness
 
-后端持有任务、聊天、设备及工作区权限，负责决定任务何时启动、等待或接续。任务状态、执行记录和恢复所需的数据由后端持久化到 PostgreSQL。后端提供工具调用能力，Agent Harness 封装模型供应商的接口，通过 `pi-ai` 调用模型，推进一次 Agent Loop，并向后端报告运行事件和停止原因。 [后端与 Harness 的职责](adr/0002-backend-owns-task-resumption.md) · [模型调用选型](adr/0003-use-pi-ai-for-model-calls.md) · [Pi 调研](research/pi-agent-core.md)
+后端持有任务、聊天、设备及路径权限，负责决定任务何时启动、等待或接续。任务状态、执行记录和恢复所需的数据由后端持久化到 PostgreSQL。后端提供工具调用能力，Agent Harness 封装模型供应商的接口，通过 `pi-ai` 调用模型，推进一次 Agent Loop，并向后端报告运行事件和停止原因。 [后端与 Harness 的职责](adr/0002-backend-owns-task-resumption.md) · [模型调用选型](adr/0003-use-pi-ai-for-model-calls.md) · [Pi 调研](research/pi-agent-core.md)
 
 首版由一个 Node.js 进程承载后端与 Harness。HTTP 请求将工作持久化后返回，后台根据持久记录推进任务。HTTP 服务和后台推进共享进程生命周期，部署时可统一管理。进程重启后，后端从已保存的进度恢复工作。独立部署或扩缩容成为需求时，可在同一包内拆分进程入口。
 
