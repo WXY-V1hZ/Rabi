@@ -20,9 +20,9 @@
 
 ## 工程规范
 
-- 技术选型、初始化或更新本地开发数据库，或者新增代码规范时，查通用规则。 [通用代码规范](standards/code.md)
+- 审查模块深度、业务规则归属、框架职责、配置派生、技术选型、本地数据库操作或新增规范时，查通用规则。 [通用代码规范](standards/code.md)
 - 设计或审查 Web 虚拟文件路由、自动代码分割、鉴权、查询、缓存和提交恢复时，查 [Web 服务端状态管理规范](standards/web-server-state.md)。
 - 设计或审查 Effect Service、Layer、远程调用、请求级依赖或测试替身时，查构造、提供和共享规则。 [Effect 依赖注入规范](standards/effect-dependencies.md)
-- 设计或审查 Effect 错误通道、错误转换或 CLI 恢复提示时，查错误分类和边界处理规则。 [Effect 错误处理规范](standards/effect-errors.md)
+- 设计或审查 Effect 错误通道、基础设施故障、诊断、调度、超时或 CLI 恢复提示时，查错误分类和边界处理规则。 [Effect 错误处理规范](standards/effect-errors.md)
 - 定义或审查 Schema、brand、Opaque 或 Schema 类时，查类型选择和编解码规则。 [Effect Schema 规范](standards/schema.md)
 - 编写或运行测试时，查测试层级、目录、断言原则和 Server 集成测试环境和浏览器端到端测试。 [测试规范](standards/tests.md)
