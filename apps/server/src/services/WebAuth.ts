@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { UserId } from "@rabi/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
+import { databaseFailure } from "../db/errors.ts";
 import { Db } from "../db/index.ts";
 import { oauthLoginAttempts, users, webSessions } from "../db/schema.ts";
 import type { GithubIdentity, OAuthLoginError } from "./GithubOAuth.ts";
@@ -71,7 +72,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
               }),
             { isolationLevel: "read committed" },
           )
-          .pipe(Effect.orDie);
+          .pipe(Effect.catch(databaseFailure));
       });
 
       return {
@@ -99,7 +100,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
               redirect: redirect ?? null,
               expiresAt: sql`clock_timestamp() + make_interval(secs => ${loginAttemptSeconds})`,
             })
-            .pipe(Effect.orDie);
+            .pipe(Effect.catch(databaseFailure));
 
           return { authorizationUrl, state, browserNonce };
         }),
@@ -136,7 +137,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
               codeVerifier: oauthLoginAttempts.codeVerifier,
               redirect: oauthLoginAttempts.redirect,
             })
-            .pipe(Effect.orDie);
+            .pipe(Effect.catch(databaseFailure));
           if (attempt === undefined) return yield* new InvalidLoginAttempt();
 
           const { codeVerifier, redirect } = attempt;
@@ -174,7 +175,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             .from(webSessions)
             .where(active);
           return current ? Option.some({ userId: current.userId, renewed: false }) : Option.none();
-        }, Effect.orDie),
+        }, Effect.catch(databaseFailure)),
         getAccount: Effect.fnUntraced(function* (userId: typeof UserId.Type) {
           const [identity] = yield* db
             .select({
@@ -184,7 +185,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             })
             .from(users)
             .where(eq(users.id, userId))
-            .pipe(Effect.orDie);
+            .pipe(Effect.catch(databaseFailure));
 
           if (identity === undefined) {
             return yield* Effect.die(new Error("Web session refers to a missing account"));
@@ -196,7 +197,7 @@ export class WebAuthService extends Context.Service<WebAuthService>()(
             yield* db
               .delete(webSessions)
               .where(eq(webSessions.tokenDigest, webTokenDigest(token)))
-              .pipe(Effect.orDie);
+              .pipe(Effect.catch(databaseFailure));
           }
         }),
       };

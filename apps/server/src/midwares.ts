@@ -8,6 +8,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiError } from "effect/http-api";
+import { databaseResponse } from "./http/database.ts";
 import { ServerConfig } from "./config.ts";
 import { sessionCookieName, setWebSessionCookie } from "./http/webAuthCookies.ts";
 import { DeviceAuthService } from "./services/DeviceAuth.ts";
@@ -20,7 +21,7 @@ export const DeviceAuthLayer = Layer.effect(
     return {
       bearer: (httpEffect, { credential }) =>
         Effect.gen(function* () {
-          const deviceId = yield* deviceAuth.authenticate(credential);
+          const deviceId = yield* deviceAuth.authenticate(credential).pipe(databaseResponse);
           return yield* Effect.provideService(httpEffect, CurrentDeviceId, deviceId);
         }),
     };
@@ -44,9 +45,11 @@ export const WebSessionAuthLayer = Layer.effect(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const token = request.cookies[cookieName];
         if (token === undefined) return yield* new HttpApiError.Unauthorized();
-        const session = yield* webAuth.validateSession(token, {
-          renew: endpoint === RabiApi.groups.webAuth.endpoints.account,
-        });
+        const session = yield* webAuth
+          .validateSession(token, {
+            renew: endpoint === RabiApi.groups.webAuth.endpoints.account,
+          })
+          .pipe(databaseResponse);
         if (Option.isNone(session)) return yield* new HttpApiError.Unauthorized();
         const response = yield* next.pipe(
           Effect.provideService(CurrentUserId, session.value.userId),

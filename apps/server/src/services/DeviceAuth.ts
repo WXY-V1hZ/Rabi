@@ -1,6 +1,7 @@
 import { DeviceAccessToken, InvalidDeviceCredential } from "@rabi/contracts";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
+import { databaseFailure } from "../db/errors.ts";
 import { Db } from "../db/index.ts";
 import { devices } from "../db/schema.ts";
 import { decodeSecret, secretDigest } from "../utils.ts";
@@ -20,7 +21,7 @@ export class DeviceAuthService extends Context.Service<DeviceAuthService>()(
           .select({ id: devices.id })
           .from(devices)
           .where(eq(devices.accessTokenDigest, secretDigest(decodeSecret(token))))
-          .pipe(Effect.orDie);
+          .pipe(Effect.catch(databaseFailure));
         if (device === undefined) return yield* new InvalidDeviceCredential({});
         return device.id;
       });

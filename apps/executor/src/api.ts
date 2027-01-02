@@ -10,6 +10,8 @@ import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { ExecutorConfig } from "./config.ts";
 
+const requestTimeout = Effect.timeout("10 seconds");
+
 const decodeTokenResponse = HttpApiClient.decodeResponse(ExecutorApi, {
   group: "executorAuth",
   endpoint: "token",
@@ -42,7 +44,8 @@ export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiCl
     }).pipe(Effect.provide(DeviceAuthClient));
     return {
       auth: {
-        ...auth,
+        pair: (input: Pick<Parameters<typeof auth.pair>[0], "payload">) =>
+          auth.pair(input).pipe(requestTimeout),
         token: Effect.fnUntraced(function* ({
           payload,
         }: {
@@ -64,9 +67,11 @@ export class ApiClient extends Context.Service<ApiClient>()("rabi/executor/ApiCl
             );
           }
           return yield* decodeTokenResponse(response);
-        }),
+        }, requestTimeout),
         check: (accessToken: typeof DeviceAccessToken.Type) =>
-          auth.check().pipe(Effect.provideService(CurrentDeviceAccessToken, accessToken)),
+          auth
+            .check()
+            .pipe(Effect.provideService(CurrentDeviceAccessToken, accessToken), requestTimeout),
       },
     };
   }),

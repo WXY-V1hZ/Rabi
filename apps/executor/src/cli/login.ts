@@ -1,4 +1,5 @@
-import { Console, Duration, Effect, Option } from "effect";
+import type { PairResponse } from "@rabi/contracts";
+import { Console, Duration, Effect, Option, Schedule } from "effect";
 import type { CliError } from "effect/cli";
 import { ExecutorConfig } from "../config.ts";
 import { ApiClient } from "../api.ts";
@@ -7,12 +8,32 @@ import { Credential, CredentialStore } from "./services/CredentialStore.ts";
 import { Daemon } from "./services/Daemon.ts";
 import { toCliError } from "./errors.ts";
 
+const awaitApproval = Effect.fn("executor.awaitApproval")(function* (
+  pairing: typeof PairResponse.Type,
+) {
+  const api = yield* ApiClient;
+  return yield* api.auth.token({ payload: { deviceCode: pairing.deviceCode } }).pipe(
+    Effect.catchReason("HttpClientError", "TransportError", () =>
+      Effect.succeed({ status: "pending" } as const),
+    ),
+    Effect.catchTag("TimeoutError", () => Effect.succeed({ status: "pending" } as const)),
+    Effect.repeat({
+      schedule: Schedule.spaced(Duration.seconds(pairing.pollIntervalSeconds)),
+      while: (token) => token.status === "pending",
+    }),
+    Effect.filterOrElse(
+      (token) => token.status === "ok",
+      () => Effect.die(new Error("配对轮询提前结束")),
+    ),
+  );
+});
+
 export const login = Effect.fn("executor.login")(
   function* () {
     const api = yield* ApiClient;
     const credentialStore = yield* CredentialStore;
 
-    const { hostname, serverUrl, authRelativeUrl } = yield* ExecutorConfig;
+    const { hostname, deviceAuthUrl } = yield* ExecutorConfig;
 
     const credential = yield* credentialStore.load.pipe(
       Effect.catchTag("CredentialStoreError", toCliError("读取凭据失败")),
@@ -34,11 +55,7 @@ export const login = Effect.fn("executor.login")(
     });
 
     const token = yield* Effect.gen(function* () {
-      const authBaseUrl = new URL(serverUrl);
-      if (!authBaseUrl.pathname.endsWith("/")) {
-        authBaseUrl.pathname += "/";
-      }
-      const authUrl = new URL(authRelativeUrl, authBaseUrl);
+      const authUrl = new URL(deviceAuthUrl);
       authUrl.searchParams.set("userCode", pairing.userCode);
       const browser = yield* Browser;
       yield* browser.open(authUrl).pipe(
@@ -48,23 +65,7 @@ export const login = Effect.fn("executor.login")(
         Effect.forkChild,
       );
       yield* Console.log(`授权地址：${authUrl.href}`);
-      while (true) {
-        const token = yield* api.auth
-          .token({
-            payload: {
-              deviceCode: pairing.deviceCode,
-            },
-          })
-          .pipe(
-            Effect.catchReason("HttpClientError", "TransportError", () =>
-              Effect.succeed({ status: "pending" } as const),
-            ),
-          );
-        if (token.status === "ok") {
-          return token;
-        }
-        yield* Effect.sleep(Duration.seconds(pairing.pollIntervalSeconds));
-      }
+      return yield* awaitApproval(pairing);
     }).pipe(
       Effect.timeoutOrElse({
         duration: Duration.seconds(pairing.expiresInSeconds),
@@ -93,8 +94,10 @@ export const login = Effect.fn("executor.login")(
     );
   },
   Effect.catchTags({
+    TimeoutError: toCliError("服务请求超时，请检查网络和服务地址后运行 rabi login 重试"),
+    ServiceUnavailable: toCliError("服务暂不可用，请稍后运行 rabi login 重试"),
     SchemaError: toCliError("设备配对数据不符合协议，请检查 rabi 版本"),
-    BadRequest: toCliError("服务端拒绝了设备请求，请检查网络状态"),
+    BadRequest: toCliError("设备配对请求无效，请检查 rabi 版本和设备名称"),
     HttpClientError: (error) =>
       toCliError(
         error.reason._tag === "TransportError"

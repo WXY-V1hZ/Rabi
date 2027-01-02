@@ -330,47 +330,56 @@ describe("设备配对与设备凭据", () => {
     expect(devices.rows).toEqual([{ count: 0 }]);
   });
 
-  it("兑换事务失败时回滚设备登记与兑换码摘要，之后仍可重试", async ({ onTestFinished }) => {
-    const user = await createWebUser();
-    const pairing = await beginPairing("studio");
-    expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
-    const deviceCode = Redacted.value(pairing.deviceCode);
+  it.for([
+    { code: "P0001", status: 500 },
+    { code: "55P03", status: 503 },
+  ])(
+    "兑换事务遇到 $code 时返回 $status，回滚登记并允许重新兑换",
+    async ({ code, status }, { onTestFinished }) => {
+      const user = await createWebUser();
+      const pairing = await beginPairing("studio");
+      expect((await approve(pairing.userCode, "studio", user)).status).toBe(204);
+      const deviceCode = Redacted.value(pairing.deviceCode);
 
-    await server.db.execute(
-      `create function fail_pairing_redemption() returns trigger language plpgsql as $$
-       begin raise exception 'injected redemption failure'; end $$`,
-    );
-    await server.db.execute(
-      `create trigger fail_pairing_redemption before update of device_code_digest
+      await server.db.execute(
+        `create function fail_pairing_redemption() returns trigger language plpgsql as $$
+       begin raise exception 'injected redemption failure' using errcode = '${code}'; end $$`,
+      );
+      await server.db.execute(
+        `create trigger fail_pairing_redemption before update of device_code_digest
        on device_pairings for each row execute function fail_pairing_redemption()`,
-    );
-    const removeInjection = async () => {
-      await server.db.execute("drop trigger if exists fail_pairing_redemption on device_pairings");
-      await server.db.execute("drop function if exists fail_pairing_redemption()");
-    };
-    onTestFinished(removeInjection);
+      );
+      const removeInjection = async () => {
+        await server.db.execute(
+          "drop trigger if exists fail_pairing_redemption on device_pairings",
+        );
+        await server.db.execute("drop function if exists fail_pairing_redemption()");
+      };
+      onTestFinished(removeInjection);
 
-    const failed = await redeem(deviceCode);
-    expect(failed.status).toBe(500);
-    await removeInjection();
+      const failed = await redeem(deviceCode);
+      expect(failed.status).toBe(status);
+      expect(await failed.text()).not.toContain("injected redemption failure");
+      await removeInjection();
 
-    const devices = await server.db.query(
-      "select count(*)::int as count from devices where user_id = $1",
-      [user.userId],
-      { mode: "object" },
-    );
-    expect(devices.rows).toEqual([{ count: 0 }]);
-    const pairings = await server.db.query(
-      `select device_code_digest is not null as redeemable, approved_user_id = $2 as approved
+      const devices = await server.db.query(
+        "select count(*)::int as count from devices where user_id = $1",
+        [user.userId],
+        { mode: "object" },
+      );
+      expect(devices.rows).toEqual([{ count: 0 }]);
+      const pairings = await server.db.query(
+        `select device_code_digest is not null as redeemable, approved_user_id = $2 as approved
        from device_pairings where user_code = $1`,
-      [pairing.userCode, user.userId],
-      { mode: "object" },
-    );
-    expect(pairings.rows).toEqual([{ redeemable: true, approved: true }]);
+        [pairing.userCode, user.userId],
+        { mode: "object" },
+      );
+      expect(pairings.rows).toEqual([{ redeemable: true, approved: true }]);
 
-    const retried = await redeemCredentials(deviceCode);
-    expect(retried.status).toBe("ok");
-  });
+      const retried = await redeemCredentials(deviceCode);
+      expect(retried.status).toBe("ok");
+    },
+  );
 
   it("设备凭据校验返回设备 ID，并拒绝无效或已删除设备的凭据", async () => {
     const user = await createWebUser();

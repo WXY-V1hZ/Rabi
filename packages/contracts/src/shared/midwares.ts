@@ -40,7 +40,7 @@ export class DeviceAuth extends HttpApiMiddleware.Service<
 >()("DeviceAuth", {
   requiredForClient: true,
   security: { bearer: HttpApiSecurity.bearer },
-  error: InvalidDeviceCredentialResponse,
+  error: [InvalidDeviceCredentialResponse, HttpApiError.ServiceUnavailableNoContent],
 }) {}
 
 export class CurrentUserId extends Context.Service<CurrentUserId, typeof UserId.Type>()(
@@ -51,5 +51,5 @@ export class WebSessionAuth extends HttpApiMiddleware.Service<
   WebSessionAuth,
   { provides: CurrentUserId }
 >()("WebSessionAuth", {
-  error: HttpApiError.UnauthorizedNoContent,
+  error: [HttpApiError.UnauthorizedNoContent, HttpApiError.ServiceUnavailableNoContent],
 }) {}

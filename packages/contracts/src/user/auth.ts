@@ -36,6 +36,7 @@ const callbackParam = Schema.optionalKey(Schema.Array(Schema.String));
 
 const githubCallback = HttpApiEndpoint.get("githubCallback", "/github/callback", {
   query: { code: callbackParam, state: callbackParam, error: callbackParam },
+  error: HttpApiError.ServiceUnavailableNoContent,
   success: redirect,
 }).annotate(HttpApi.RedactedNames, { query: ["code", "state"] });
 
@@ -45,7 +46,7 @@ const account = HttpApiEndpoint.get("account", "/account", {
 
 const logout = HttpApiEndpoint.post("logout", "/logout", {
   success: HttpApiSchema.NoContent,
-  error: HttpApiError.ForbiddenNoContent,
+  error: [HttpApiError.ForbiddenNoContent, HttpApiError.ServiceUnavailableNoContent],
 });
 
 export const WebAuth = HttpApiGroup.make("webAuth")

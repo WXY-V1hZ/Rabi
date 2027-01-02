@@ -37,7 +37,7 @@ export const makeExecutorClient = Effect.fnUntraced(function* (socket: Socket.So
   return { client, ready: Deferred.await(ready), closed: Deferred.await(closed) };
 });
 
-export const ExecutorConnection = Layer.unwrap(
+export const ExecutorConnectionWithoutDependencies = Layer.unwrap(
   Effect.gen(function* () {
     const deviceAuth = yield* DeviceAuthService;
     const connections = yield* DeviceConnections;
@@ -62,7 +62,10 @@ export const ExecutorConnection = Layer.unwrap(
                   reason,
                 ),
               )
-              .pipe(Effect.ignore),
+              .pipe(
+                Effect.tapError(() => Effect.logWarning("设备连接关闭通知发送失败", reason)),
+                Effect.ignore,
+              ),
           (path) =>
             client
               .Browse({ path })
@@ -73,16 +76,21 @@ export const ExecutorConnection = Layer.unwrap(
               ),
         );
         // 握手期间设备可能已被删除，登记后再校验以覆盖这段时间。
-        const valid = yield* deviceAuth.authenticate(credential).pipe(Effect.isSuccess);
-        if (!valid) {
-          yield* connections.revoke(deviceId);
-          return HttpServerResponse.empty();
-        }
-        yield* closed;
+        yield* deviceAuth.authenticate(credential).pipe(
+          Effect.andThen(closed),
+          Effect.catchTags({
+            InvalidDeviceCredential: () => connections.revoke(deviceId),
+            DatabaseUnavailable: () =>
+              writer
+                .write(new Socket.CloseEvent(1013, "retry"))
+                .pipe(Effect.catch(() => Effect.logWarning("设备连接重试通知发送失败"))),
+          }),
+        );
         return HttpServerResponse.empty();
       }).pipe(
         Effect.scoped,
         Effect.catchTags({
+          DatabaseUnavailable: () => Effect.succeed(HttpServerResponse.empty({ status: 503 })),
           InvalidDeviceCredential: () =>
             Effect.succeed(
               HttpServerResponse.empty({
@@ -95,4 +103,8 @@ export const ExecutorConnection = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide([DeviceAuthService.layer, DeviceConnections.layer]));
+);
+
+export const ExecutorConnection = ExecutorConnectionWithoutDependencies.pipe(
+  Layer.provide([DeviceAuthService.layer, DeviceConnections.layer]),
+);

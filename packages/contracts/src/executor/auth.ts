@@ -42,13 +42,17 @@ export const CheckResponse = Schema.Struct({
 const pair = HttpApiEndpoint.post("pair", "/pair", {
   payload: PairRequest,
   success: PairResponse.pipe(HttpApiSchema.status(201)),
-  error: HttpApiError.BadRequestNoContent,
+  error: [HttpApiError.BadRequestNoContent, HttpApiError.ServiceUnavailableNoContent],
 });
 
 const token = HttpApiEndpoint.post("token", "/token", {
   payload: TokenRequest,
   success: TokenResponse,
-  error: [HttpApiError.BadRequestNoContent, PairingUnavailable],
+  error: [
+    HttpApiError.BadRequestNoContent,
+    HttpApiError.ServiceUnavailableNoContent,
+    PairingUnavailable,
+  ],
 });
 
 const check = HttpApiEndpoint.get("check", "/check", {

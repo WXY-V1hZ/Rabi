@@ -3,6 +3,7 @@ import { CurrentUserId, RabiApi, WebRedirect } from "@rabi/contracts";
 import { Duration, Effect, Layer, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
+import { databaseResponse } from "../http/database.ts";
 import { ServerConfig } from "../config.ts";
 import {
   sessionCookieName,
@@ -47,6 +48,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
         const { authorizationUrl, state, browserNonce } = yield* webAuth
           .beginLogin({ redirectUri, redirect: query.redirect })
           .pipe(
+            databaseResponse,
             Effect.catchTag("OAuthLoginError", () =>
               Effect.fail(new HttpApiError.ServiceUnavailable()),
             ),
@@ -90,7 +92,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
                     : "GitHub 登录失败：登录尝试已过期、已使用或与浏览器不匹配",
                 );
               }
-              return error.reason === "invalid_attempt"
+              return error._tag === "WebLoginFailed" && error.reason === "invalid_attempt"
                 ? Effect.logWarning("GitHub 登录失败：授权响应参数校验失败")
                 : Effect.void;
             }),
@@ -99,6 +101,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
                 Effect.flatMap(expireLoginCookie),
               ),
             ),
+            databaseResponse,
             Effect.catchTags({
               InvalidLoginAttempt: () => Effect.succeed(redirectToWeb(null, "invalid_attempt")),
               WebLoginFailed: ({ reason, redirect }) =>
@@ -107,7 +110,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
           );
       }),
 
-      account: () => Effect.flatMap(CurrentUserId, webAuth.getAccount),
+      account: () => Effect.flatMap(CurrentUserId, webAuth.getAccount).pipe(databaseResponse),
 
       logout: Effect.fnUntraced(function* ({ request }) {
         const requestOrigin = request.headers.origin;
@@ -115,7 +118,7 @@ export const WebAuthHandlers = HttpApiBuilder.group(RabiApi, "webAuth", (handler
           return yield* new HttpApiError.Forbidden();
         }
 
-        yield* webAuth.logout(request.cookies[cookieName]);
+        yield* webAuth.logout(request.cookies[cookieName]).pipe(databaseResponse);
         return yield* HttpServerResponse.expireCookie(
           HttpServerResponse.empty({ headers: { "cache-control": "no-store" } }),
           cookieName,

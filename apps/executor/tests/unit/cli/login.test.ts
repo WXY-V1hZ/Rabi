@@ -38,7 +38,7 @@ import {
   DaemonNotInstalled,
   DaemonOperationFailed,
 } from "../../../src/cli/services/Daemon.ts";
-import { ExecutorConfig } from "../../../src/config.ts";
+import { ExecutorConfig, serverAddresses } from "../../../src/config.ts";
 
 const serverUrl = new URL("https://rabi.example.test/gateway");
 const approvalUrl = "https://rabi.example.test/gateway/device/auth?userCode=ABCD1234";
@@ -82,6 +82,7 @@ function setup(
     readonly saveError?: CredentialStoreError;
     readonly systemctlLoadState?: "loaded" | "not-found";
     readonly systemctlExitCode?: number;
+    readonly hang?: "check" | "pair" | "token";
     readonly checkReply?: () => Response;
     readonly pairReply?: () => Response;
     readonly replies?: ReadonlyArray<() => Response | Error>;
@@ -124,6 +125,7 @@ function setup(
 
   const http = HttpClient.make((request, url) =>
     Effect.gen(function* () {
+      if (options.hang && url.pathname.endsWith("/" + options.hang)) return yield* Effect.never;
       if (url.pathname.endsWith("/check")) {
         assert.strictEqual(request.method, "GET");
         checkedAuthorizations.push(request.headers.authorization);
@@ -165,8 +167,7 @@ function setup(
     ),
     Effect.provideService(ExecutorConfig, {
       hostname: "test-device",
-      authRelativeUrl: "device/auth",
-      serverUrl,
+      ...serverAddresses(serverUrl),
       credentialFilePath: "/unused/credential.json",
     }),
     Effect.provideService(Browser, {
@@ -273,9 +274,13 @@ it.effect.each([{ status: 401 }, { status: 503 }])(
 
       expectTypeOf(error).toEqualTypeOf<CliError.UserError>();
       assert.instanceOf(error, CliError.UserError);
-      const cause = error.cause;
-      assert.ok(HttpClientError.isHttpClientError(cause));
-      assert.strictEqual(cause.response?.status, status);
+      if (status === 503) {
+        assert.instanceOf(error.cause, HttpApiError.ServiceUnavailable);
+        assert.include(error.message, "服务暂不可用");
+      } else {
+        assert.ok(HttpClientError.isHttpClientError(error.cause));
+        assert.strictEqual(error.cause.response?.status, status);
+      }
       assert.deepEqual(fixture.pairRequests, []);
       assert.deepEqual(fixture.openedUrls, []);
       assertEquals(fixture.readCredentials(), Option.some(credentials));
@@ -363,6 +368,7 @@ it.effect("发起配对被服务端拒绝时报告请求无效并停止登录", 
     const error = yield* Effect.flip(fixture.runLogin);
     assert.instanceOf(error, CliError.UserError);
     assert.instanceOf(error.cause, HttpApiError.BadRequest);
+    assert.include(error.message, "请求无效");
     assert.deepEqual(fixture.openedUrls, []);
     assert.deepEqual(fixture.pollTimes, []);
     assert.ok(Option.isNone(fixture.readCredentials()));
@@ -376,6 +382,7 @@ it.effect("兑换请求被服务端拒绝时报告请求无效并结束轮询", 
     const error = yield* Effect.flip(fixture.runThroughPairing);
     assert.instanceOf(error, CliError.UserError);
     assert.instanceOf(error.cause, HttpApiError.BadRequest);
+    assert.include(error.message, "请求无效");
     yield* TestClock.adjust("25 seconds");
     assert.lengthOf(fixture.pollTimes, 1);
     assert.ok(Option.isNone(fixture.readCredentials()));
@@ -530,5 +537,30 @@ it.effect("已安装的服务重启返回退出码 5 时报告执行失败并保
     assert.instanceOf(error, CliError.UserError);
     assert.instanceOf(error.cause, DaemonOperationFailed);
     assert.propertyVal(error.cause, "operation", "restart");
+  }),
+);
+
+it.effect.each(["pair", "check"] as const)("单次 %s 请求超时后结束登录且保留原凭据", (hang) =>
+  Effect.gen(function* () {
+    const fixture = setup({ hang, initialCredentials: hang === "check" ? credentials : undefined });
+    const failure = yield* Effect.forkChild(Effect.flip(fixture.runLogin));
+    yield* TestClock.adjust(9999);
+    assert.isUndefined(failure.pollUnsafe());
+    yield* TestClock.adjust(1);
+    const error = yield* Fiber.join(failure);
+    assert.include(error.message, "请求超时");
+    assert.deepEqual(fixture.openedUrls, []);
+    assertEquals(
+      fixture.readCredentials(),
+      hang === "check" ? Option.some(credentials) : Option.none(),
+    );
+  }),
+);
+it.effect("单次兑换超时不延长配对有效期", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ hang: "token" });
+    const error = yield* Effect.flip(fixture.runThroughPairing);
+    assert.include(error.message, "配对已失效");
+    assert.ok(Option.isNone(fixture.readCredentials()));
   }),
 );
