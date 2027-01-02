@@ -21,13 +21,13 @@ it("旧连接迟到的清理不影响当前连接，其他设备独立上下线"
           });
 
         expect(yield* connections.isOnline(device)).toBe(false);
-        yield* connections.register(other, close("other"), () => Effect.void);
+        yield* connections.register(other, close("other"), () => Effect.never);
         yield* connections
-          .register(device, close("first"), () => Effect.void)
+          .register(device, close("first"), () => Effect.never)
           .pipe(Scope.provide(first));
         expect(yield* connections.isOnline(device)).toBe(true);
         yield* connections
-          .register(device, close("second"), () => Effect.void)
+          .register(device, close("second"), () => Effect.never)
           .pipe(Scope.provide(second));
         expect(closed).toEqual(["first"]);
 
@@ -41,41 +41,28 @@ it("旧连接迟到的清理不影响当前连接，其他设备独立上下线"
   );
 });
 
-it("并发浏览按请求标识匹配乱序响应，忽略无效消息并回收超时请求", async () => {
+it("超时后释放并发名额，超出上限时直接返回繁忙", async () => {
   await Effect.runPromise(
     Effect.gen(function* () {
       const connections = yield* DeviceConnections.make;
       const id = DeviceId.make(randomUUID());
-      const ids: string[] = [];
-      const receive = yield* connections.register(
+      yield* connections.register(
         id,
         () => Effect.void,
-        (request) =>
-          Effect.sync(() => {
-            ids.push(request.requestId);
-          }),
+        (path) =>
+          path === null ? Effect.never : Effect.succeed({ path, parent: null, directories: [] }),
       );
-      const first = yield* Effect.forkChild(connections.browse(id, null));
-      const second = yield* Effect.forkChild(connections.browse(id, "/test"));
+      const pending = yield* Effect.forkChild(
+        Effect.all(
+          Array.from({ length: 16 }, () => Effect.flip(connections.browse(id, null))),
+          { concurrency: "unbounded" },
+        ),
+      );
       yield* TestClock.adjust("1 second");
-      expect(ids).toHaveLength(2);
-      yield* receive("not json");
-      const respond = (requestId: string, path: string) =>
-        receive(
-          JSON.stringify({
-            type: "browseResult",
-            requestId,
-            result: { path, parent: null, directories: [] },
-          }),
-        );
-      yield* respond(ids[1]!, "/test");
-      yield* respond(ids[0]!, "/home");
-      expect((yield* Fiber.join(first)).path).toBe("/home");
-      expect((yield* Fiber.join(second)).path).toBe("/test");
-      const timeout = yield* Effect.forkChild(Effect.flip(connections.browse(id, null)));
-      yield* TestClock.adjust("11 seconds");
-      expect((yield* Fiber.join(timeout)).reason).toBe("timeout");
-      yield* respond(ids[2]!, "/late");
+      expect((yield* Effect.flip(connections.browse(id, "/test"))).reason).toBe("busy");
+      yield* TestClock.adjust("10 seconds");
+      expect((yield* Fiber.join(pending)).every((error) => error.reason === "timeout")).toBe(true);
+      expect((yield* connections.browse(id, "/test")).path).toBe("/test");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 });
@@ -91,14 +78,14 @@ it("替换和撤销连接都立即结束该连接的在途浏览", async () => {
         yield* connections.register(
           id,
           () => Effect.void,
-          () => Deferred.succeed(first, undefined).pipe(Effect.asVoid),
+          () => Deferred.succeed(first, undefined).pipe(Effect.andThen(Effect.never)),
         );
         const replaced = yield* Effect.forkChild(Effect.flip(connections.browse(id, null)));
         yield* Deferred.await(first);
         yield* connections.register(
           id,
           () => Effect.void,
-          () => Deferred.succeed(second, undefined).pipe(Effect.asVoid),
+          () => Deferred.succeed(second, undefined).pipe(Effect.andThen(Effect.never)),
         );
         expect((yield* Fiber.join(replaced)).reason).toBe("offline");
         const revoked = yield* Effect.forkChild(Effect.flip(connections.browse(id, null)));

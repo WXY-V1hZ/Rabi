@@ -1,15 +1,41 @@
 import {
   connectionReplacedCode,
   DirectoryError,
+  ExecutorRpcs,
   credentialRevokedCode,
   executorConnectionPath,
 } from "@rabi/contracts";
-import { Effect, Layer } from "effect";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Deferred, Effect, Layer, Schedule } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiSecurity } from "effect/http-api";
 import { Socket } from "effect/socket";
 import { DeviceAuthService } from "../services/DeviceAuth.ts";
 import { DeviceConnections } from "../services/DeviceConnections.ts";
+
+export const makeExecutorClient = Effect.fnUntraced(function* (socket: Socket.Socket) {
+  const ready = yield* Deferred.make<boolean>();
+  const closed = yield* Deferred.make<void>();
+  // 设备心跳由原生控制帧负责，只有 daemon 可以发起重连。
+  const protocol = yield* RpcClient.makeProtocolSocket({
+    pingInterval: "Infinity",
+    retryPolicy: Schedule.recurs(0),
+  }).pipe(
+    Effect.provideService(Socket.Socket, socket),
+    Effect.provideService(RpcSerialization.RpcSerialization, RpcSerialization.json),
+    Effect.provideService(RpcClient.ConnectionHooks, {
+      onConnect: Deferred.succeed(ready, true).pipe(Effect.asVoid),
+      onDisconnect: Deferred.succeed(ready, false).pipe(
+        Effect.andThen(Deferred.succeed(closed, undefined)),
+        Effect.asVoid,
+      ),
+    }),
+  );
+  const client = yield* RpcClient.make(ExecutorRpcs).pipe(
+    Effect.provideService(RpcClient.Protocol, protocol),
+  );
+  return { client, ready: Deferred.await(ready), closed: Deferred.await(closed) };
+});
 
 export const ExecutorConnection = Layer.unwrap(
   Effect.gen(function* () {
@@ -23,9 +49,10 @@ export const ExecutorConnection = Layer.unwrap(
           return HttpServerResponse.empty({ status: 400 });
         }
         const socket = yield* request.upgrade;
-        const reader = yield* socket.reader;
+        const { client, ready, closed } = yield* makeExecutorClient(socket);
+        if (!(yield* ready)) return HttpServerResponse.empty();
         const writer = yield* socket.writer;
-        const receive = yield* connections.register(
+        yield* connections.register(
           deviceId,
           (reason) =>
             writer
@@ -36,10 +63,14 @@ export const ExecutorConnection = Layer.unwrap(
                 ),
               )
               .pipe(Effect.ignore),
-          (request) =>
-            writer
-              .write(JSON.stringify(request))
-              .pipe(Effect.mapError(() => new DirectoryError({ reason: "offline" }))),
+          (path) =>
+            client
+              .Browse({ path })
+              .pipe(
+                Effect.catchTag("RpcClientError", () =>
+                  Effect.fail(new DirectoryError({ reason: "offline" })),
+                ),
+              ),
         );
         // 握手期间设备可能已被删除，登记后再校验以覆盖这段时间。
         const valid = yield* deviceAuth.authenticate(credential).pipe(Effect.isSuccess);
@@ -47,15 +78,11 @@ export const ExecutorConnection = Layer.unwrap(
           yield* connections.revoke(deviceId);
           return HttpServerResponse.empty();
         }
-        return yield* Effect.forever(
-          reader.pull.pipe(
-            Effect.flatMap((batch) => Effect.forEach(batch, receive, { discard: true })),
-          ),
-        );
+        yield* closed;
+        return HttpServerResponse.empty();
       }).pipe(
         Effect.scoped,
         Effect.catchTags({
-          SocketError: () => Effect.succeed(HttpServerResponse.empty()),
           InvalidDeviceCredential: () =>
             Effect.succeed(
               HttpServerResponse.empty({

@@ -489,16 +489,10 @@ describe("设备配对与设备凭据", () => {
     expect(await (await browse(other)).json()).toMatchObject({ reason: "offline" });
     const pending = browse(owner, "/test");
     const request = JSON.parse(String((await next)[0]));
-    expect(request).toMatchObject({ type: "browse", path: "/test" });
-    socket.send(
-      JSON.stringify({ type: "browseResult", requestId: request.requestId, result: "denied" }),
-    );
-    expect(await (await pending).json()).toMatchObject({ reason: "denied" });
-    const last = once(socket, "message");
-    const interrupted = browse();
-    await last;
+    expect(request).toMatchObject({ _tag: "Request", tag: "Browse", payload: { path: "/test" } });
+    expect(request.id).toBeDefined();
     socket.terminate();
-    expect(await (await interrupted).json()).toMatchObject({ reason: "offline" });
+    expect(await (await pending).json()).toMatchObject({ reason: "offline" });
   });
 
   it("同一设备重新连接后，旧连接收到替换通知，新连接仍能被下一次连接接替", async ({

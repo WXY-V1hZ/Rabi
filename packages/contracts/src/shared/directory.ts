@@ -12,18 +12,14 @@ export const Directory = Schema.Struct({
   ).check(Schema.isMaxLength(4096)),
 });
 
-export const BrowseRequest = Schema.Struct({
-  type: Schema.Literal("browse"),
-  requestId: Schema.String.check(Schema.isUUID(4)),
-  path: Schema.NullOr(DirectoryPath),
-});
-
-const failure = Schema.Literals(["denied", "missing", "invalid", "tooLarge", "busy", "failed"]);
-export const BrowseResponse = Schema.Struct({
-  type: Schema.Literal("browseResult"),
-  requestId: BrowseRequest.fields.requestId,
-  result: Schema.Union([Directory, failure]),
-});
+export const DirectoryFailure = Schema.Literals([
+  "denied",
+  "missing",
+  "invalid",
+  "tooLarge",
+  "busy",
+  "failed",
+]);
 
 export class DirectoryError extends Schema.TaggedError<
   DirectoryError,
@@ -31,7 +27,7 @@ export class DirectoryError extends Schema.TaggedError<
 >()(
   "DirectoryError",
   {
-    reason: Schema.Union([failure, Schema.Literals(["offline", "timeout"])]),
+    reason: Schema.Union([DirectoryFailure, Schema.Literals(["offline", "timeout"])]),
   },
   { httpApiStatus: 422 },
 ) {}

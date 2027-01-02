@@ -1,13 +1,12 @@
-import { BrowseRequest, type BrowseResponse } from "@rabi/contracts";
-import { Option, Schema } from "effect";
+import type { Directory, DirectoryFailure } from "@rabi/contracts";
+
 import { opendir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
 
-type Result = typeof BrowseResponse.Type.result;
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(BrowseRequest));
+type Result = typeof Directory.Type | typeof DirectoryFailure.Type;
 
-export async function listDirectories(path: string | null): Promise<Result> {
+export async function listDirectories(path: string | null, signal?: AbortSignal): Promise<Result> {
   try {
     const target = path ?? homedir();
     if (!isAbsolute(target) || target.includes("\0") || target.split(/[\\/]/).includes(".."))
@@ -18,6 +17,7 @@ export async function listDirectories(path: string | null): Promise<Result> {
     const directories = [];
     let size = 0;
     for await (const entry of await opendir(current)) {
+      if (signal?.aborted) return "failed";
       if (!entry.isDirectory()) continue;
       const child = join(current, entry.name);
       size += Buffer.byteLength(child) + Buffer.byteLength(entry.name);
@@ -42,24 +42,4 @@ export async function listDirectories(path: string | null): Promise<Result> {
         return "failed";
     }
   }
-}
-
-export function directoryHandler(send: (message: string) => void) {
-  let active = 0;
-  return async (message: string) => {
-    const parsed = decode(message);
-    if (Option.isNone(parsed)) return;
-    const { requestId, path } = parsed.value;
-    let result: Result = "busy";
-    if (active < 8) {
-      active++;
-      try {
-        result = await listDirectories(path);
-      } finally {
-        active--;
-      }
-    }
-    const response: typeof BrowseResponse.Type = { type: "browseResult", requestId, result };
-    send(JSON.stringify(response));
-  };
 }

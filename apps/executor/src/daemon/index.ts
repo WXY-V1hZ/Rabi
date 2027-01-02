@@ -1,4 +1,4 @@
-import { directoryHandler } from "./directory.ts";
+import { serveDevice } from "./rpc.ts";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 import {
   connectionReplacedCode,
@@ -25,16 +25,21 @@ function connect(url: URL, token: Redacted.Redacted<string>) {
     let heartbeat: NodeJS.Timeout | undefined;
     socket.once("open", () => {
       connected = true;
+      // RPC 的读取器接管消息后会恢复读取，避免丢失握手后立即到达的请求。
+      socket.pause();
       heartbeat = setTimeout(() => socket.terminate(), 45000);
+      const closed = new Promise<number>((resolve) => socket.once("close", resolve));
+      resume(
+        Effect.gen(function* () {
+          yield* serveDevice(socket);
+          const code = yield* Effect.promise(() => closed);
+          if (code === credentialRevokedCode) return yield* new InvalidDeviceCredential({});
+          if (code !== connectionReplacedCode) return yield* failed();
+        }).pipe(Effect.scoped, Effect.ensuring(Effect.sync(() => socket.terminate()))),
+      );
       console.log("设备已连接");
     });
     socket.on("ping", () => heartbeat?.refresh());
-    const browse = directoryHandler((message) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(message);
-    });
-    socket.on("message", (data, binary) => {
-      if (!binary && Buffer.isBuffer(data)) void browse(data.toString("utf8"));
-    });
     socket.once("unexpected-response", (_, response) => {
       resume(
         Effect.fail(
@@ -50,11 +55,9 @@ function connect(url: URL, token: Redacted.Redacted<string>) {
       socket.terminate();
       resume(failed());
     });
-    socket.once("close", (code) => {
+    socket.once("close", () => {
       clearTimeout(heartbeat);
-      if (code === credentialRevokedCode)
-        return resume(Effect.fail(new InvalidDeviceCredential({})));
-      resume(code === connectionReplacedCode ? Effect.void : failed());
+      if (!connected) resume(failed());
     });
     return Effect.sync(() => socket.terminate());
   });
